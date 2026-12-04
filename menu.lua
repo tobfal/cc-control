@@ -272,7 +272,7 @@ local settingsItems = {
     numberItem("Branch length", "length", 1, 1),
     numberItem("Spacing", "spacing", 1, 2),
     numberItem("Min fuel", "minFuel", 50, 50),
-    numberItem("Refuel to", "refuelTarget", 250, 250),
+    numberItem("Refuel to", "refuelTarget", 1000, 1000),
     numberItem("Check-in every", "commInterval", 1, 1),
     toggleItem("Drop trash", "dropTrash"),
     toggleItem("Vein mining", "veinMine"),

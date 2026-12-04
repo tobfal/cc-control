@@ -1,13 +1,13 @@
 local config = {}
 
-config.version = "1.5.3"
+config.version = "1.5.4"
 
 config.defaults = {
     branches = 10,
     length = 8,
     spacing = 3,
-    minFuel = 200,
-    refuelTarget = 1000,
+    minFuel = 500,
+    refuelTarget = 10000,
     chestSlot = 16,
     modemSlot = 15,
     pickaxeSide = "right",
