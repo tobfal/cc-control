@@ -1,4 +1,5 @@
 local config = dofile("/config.lua")
+local comms = dofile("/comms.lua")
 local args = { ... }
 
 local branches = tonumber(args[1]) or config.get("branches")
@@ -8,9 +9,15 @@ local CHEST_SLOT = config.get("chestSlot")
 local MIN_FUEL = config.get("minFuel")
 local REFUEL_TARGET = math.max(MIN_FUEL, config.get("refuelTarget"))
 
+local MODEM_SLOT = config.get("modemSlot")
+local COMM_INTERVAL = config.get("commInterval")
+local hasComms = comms.init()
+
 local SLOTS = {}
 for slot = 1, 16 do
-    if slot ~= CHEST_SLOT then SLOTS[#SLOTS + 1] = slot end
+    if slot ~= CHEST_SLOT and not (hasComms and slot == MODEM_SLOT) then
+        SLOTS[#SLOTS + 1] = slot
+    end
 end
 
 local SIDES = {
@@ -21,6 +28,12 @@ local SIDES = {
 
 local unloading = false
 local unload
+
+local phase = "mining"
+local currentBranch = 0
+local mainPos = 0
+local abort = false
+local stepsSinceCheckIn = 0
 
 local function unlimited()
     return turtle.getFuelLevel() == "unlimited"
@@ -172,11 +185,42 @@ local function forward()
     error("Path blocked, stopping.")
 end
 
+local function status(override)
+    return {
+        type = "status",
+        id = os.getComputerID(),
+        label = os.getComputerLabel(),
+        phase = override or phase,
+        branch = currentBranch,
+        branches = branches,
+        position = mainPos,
+        fuel = turtle.getFuelLevel(),
+        freeSlots = freeSlots(),
+        chest = hasChest(),
+    }
+end
+
+local function checkIn()
+    stepsSinceCheckIn = 0
+    if not hasComms then return end
+    for _, command in ipairs(comms.checkIn(status)) do
+        if command == "home" then
+            abort = true
+            phase = "returning"
+            print("Received home command.")
+        elseif command == "unload" then
+            unload()
+        end
+    end
+end
+
 local function mineStep()
     ensureSpace(4)
     forward()
     clear(SIDES.up)
     clear(SIDES.down)
+    stepsSinceCheckIn = stepsSinceCheckIn + 1
+    if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
 end
 
 local function turnAround()
@@ -184,14 +228,27 @@ local function turnAround()
     turtle.turnLeft()
 end
 
+local function digOut(length)
+    for i = 1, length do
+        if abort then return i - 1 end
+        mineStep()
+    end
+    return length
+end
+
+local function walk(steps)
+    for _ = 1, steps do forward() end
+end
+
 local function branch()
     turtle.turnLeft()
-    for _ = 1, branchLength do mineStep() end
+    local left = digOut(branchLength)
     turnAround()
-    for _ = 1, branchLength do forward() end
-    for _ = 1, branchLength do mineStep() end
+    walk(left)
+    local right = 0
+    if not abort then right = digOut(branchLength) end
     turnAround()
-    for _ = 1, branchLength do forward() end
+    walk(right)
     turtle.turnRight()
 end
 
@@ -202,6 +259,12 @@ end
 
 if not hasChest() then
     print(("Warning: no ender chest in slot %d."):format(CHEST_SLOT))
+end
+
+if hasComms then
+    print("Modem found, remote control enabled.")
+else
+    print(("No wireless modem in slot %d, remote control disabled."):format(MODEM_SLOT))
 end
 
 local function hasFuelFor(moves)
@@ -219,22 +282,34 @@ ensureFuel()
 clear(SIDES.up)
 clear(SIDES.down)
 
-local mainPos = 0
+checkIn()
 
 for b = 1, branches do
+    if abort then break end
     local needed = spacing + 4 * branchLength + mainPos + spacing
     if not hasFuelFor(needed) then
         print("Not enough fuel for the next branch, returning to start.")
         break
     end
-    for _ = 1, spacing do mineStep() end
-    mainPos = mainPos + spacing
-    branch()
-    print(("Branch %d/%d done, fuel: %s"):format(b, branches, tostring(turtle.getFuelLevel())))
+    currentBranch = b
+    for _ = 1, spacing do
+        if abort then break end
+        mineStep()
+        mainPos = mainPos + 1
+    end
+    if not abort then
+        branch()
+        print(("Branch %d/%d done, fuel: %s"):format(b, branches, tostring(turtle.getFuelLevel())))
+        checkIn()
+    end
 end
 
+phase = "returning"
 turnAround()
-for _ = 1, mainPos do forward() end
+walk(mainPos)
 turnAround()
+mainPos = 0
 unload()
+phase = "done"
+checkIn()
 print("Done.")

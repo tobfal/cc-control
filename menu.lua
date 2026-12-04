@@ -77,10 +77,12 @@ local function draw(title, items, selected, hint)
     writeAt(w - #fuel, 1, fuel, accentFg, accentBg)
 
     local chestSlot = config.get("chestSlot")
-    local item = turtle.getItemDetail(chestSlot)
-    local chest = item and item.name == config.chestItem and "Ender chest: ok"
-        or ("Ender chest: missing (slot %d)"):format(chestSlot)
-    writeAt(2, 2, chest, colors.white, colors.black)
+    local modemSlot = config.get("modemSlot")
+    local chestItem = turtle.getItemDetail(chestSlot)
+    local modemItem = turtle.getItemDetail(modemSlot)
+    local chest = chestItem and chestItem.name == config.chestItem and "ok" or ("slot " .. chestSlot)
+    local modem = modemItem and modemItem.name:find("wireless_modem") and "ok" or ("slot " .. modemSlot)
+    writeAt(2, 2, ("Chest: %s  Modem: %s"):format(chest, modem), colors.white, colors.black)
 
     for i, item in ipairs(items) do
         local y = 3 + i
@@ -123,7 +125,7 @@ end
 
 local function numberItem(label, key, step, min)
     return {
-        label = function() return ("%-14s< %d >"):format(label, config.get(key)) end,
+        label = function() return ("%-15s< %d >"):format(label, config.get(key)) end,
         change = function(d) config.set(key, math.max(min, config.get(key) + d * step)) end,
     }
 end
@@ -134,6 +136,7 @@ local settingsItems = {
     numberItem("Spacing", "spacing", 1, 2),
     numberItem("Min fuel", "minFuel", 50, 50),
     numberItem("Refuel to", "refuelTarget", 250, 250),
+    numberItem("Check-in every", "commInterval", 1, 1),
     { label = function() return "Reset to defaults" end, run = config.reset },
     { label = function() return "Back" end, back = true },
 }

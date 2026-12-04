@@ -4,7 +4,7 @@ Strip mining program for ComputerCraft mining turtles with an arrow-key menu, au
 
 ## Install
 
-Put an EnderStorage ender chest in slot 16 and some fuel in the turtle, then run:
+Put an EnderStorage ender chest in slot 16, optionally a wireless or ender modem in slot 15, and some fuel in the turtle, then run:
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua
@@ -18,5 +18,37 @@ The turtle downloads all files, reboots and opens the menu. On every boot it che
 - `menu.lua` arrow-key menu and settings
 - `strip.lua` the strip miner (`strip [branches] [length]` or `strip unload`)
 - `update.lua` downloads changed files from this repository
+- `comms.lua` remote status and commands over rednet
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
+
+## Remote control
+
+If a wireless modem is in slot 15, the turtle swaps its pickaxe for the modem every few steps (setting "Check-in every") and after each branch. The chunk controller stays equipped. During a check-in it broadcasts its status and listens for commands for `listenTime` seconds, then equips the pickaxe again. Commands sent outside a check-in are missed, so a remote should resend until it gets an ack.
+
+All messages use the rednet protocol `stripminer`.
+
+Status (broadcast by the turtle):
+
+```lua
+{ type = "status", id = 7, label = "Miner1", phase = "mining", branch = 3, branches = 10,
+  position = 9, fuel = 812, freeSlots = 11, chest = true }
+```
+
+`phase` is `mining`, `paused`, `returning` or `done`.
+
+Command (sent to the turtle):
+
+```lua
+{ type = "command", command = "home", target = 7 }
+```
+
+`target` is the turtle's computer ID or label; leave it out to address all turtles. The turtle answers every command addressed to it with `{ type = "ack", id = 7, command = "home", ok = true }`.
+
+| Command | Effect |
+| --- | --- |
+| `status` | Sends the current status to the sender |
+| `pause` | Stays at its position with the modem equipped and keeps broadcasting status every 10 seconds |
+| `resume` | Continues mining after `pause` |
+| `home` | Stops mining, returns to the start and unloads |
+| `unload` | Unloads into the ender chest right away |

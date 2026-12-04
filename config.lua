@@ -7,9 +7,14 @@ config.defaults = {
     minFuel = 200,
     refuelTarget = 1000,
     chestSlot = 16,
+    modemSlot = 15,
+    pickaxeSide = "right",
+    commInterval = 8,
+    listenTime = 1,
 }
 
 config.chestItem = "enderstorage:ender_chest"
+config.protocol = "stripminer"
 
 config.preferredFuel = {
     ["minecraft:coal"] = true,
@@ -25,6 +30,7 @@ config.files = {
     "update.lua",
     "menu.lua",
     "strip.lua",
+    "comms.lua",
 }
 
 local PREFIX = "strip."
