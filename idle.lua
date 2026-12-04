@@ -78,6 +78,7 @@ local function status()
         phase = "idle",
         saved = saved and saved.job.phase or nil,
         fuel = turtle.getFuelLevel(),
+        fuelLimit = turtle.getFuelLimit(),
         version = config.version,
         world = pos.get(),
         pattern = config.get("pattern"),

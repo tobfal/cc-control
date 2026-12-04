@@ -92,6 +92,16 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 | `set` | yes | | `key`, `value` |
 | `name` | yes | | `value` |
 
+## Dashboard
+
+A computer with an advanced monitor (bigger is better) and a wireless or ender modem shows a control center for all turtles of its group:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 dashboard
+```
+
+The overview has one card per turtle with a colored status badge, fuel bar, position, ores, scans, unloads, moves, ores per hour, runtime, version, when it last reported and a small fuel graph. Tap a card on the monitor to open its detail view with larger graphs for fuel, ores and distance over time, and buttons for stop, home, resume, pause, refuel, unload, update and start. History is kept while the dashboard runs (a sample every 20 seconds, the last hour). Q on the computer quits, G changes the group.
+
 ## Logs and diagnostics
 
 `/miner.log` records starts, scans, calibration, unloads, resumes and errors. "Diagnostics" in the menu runs `diag.lua`, which lists the equipment, inventory, the geo scanner's methods, cost and fuel, and the result format of `scan`/`scanBlocks` and `chunkAnalyze`, and writes it all to `/diag.log`. In singleplayer both files are in `.minecraft/saves/<world>/computercraft/computer/<id>/` (the turtle shows its id with `id`), on a server in the same folder inside the world directory.

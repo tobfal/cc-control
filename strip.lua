@@ -752,10 +752,19 @@ local function status(override)
         z = nav.z(),
         position = nav.z(),
         fuel = turtle.getFuelLevel(),
+        fuelLimit = turtle.getFuelLimit(),
         freeSlots = freeSlots(),
         chest = hasChest(),
         scanner = hasScanner and true or false,
         world = pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing()),
+        stats = {
+            moves = stats.moves,
+            ores = stats.ores,
+            scans = stats.scans,
+            unloads = stats.unloads,
+            fuelTaken = stats.fuelTaken,
+            minutes = math.floor((os.clock() - stats.started) / 60),
+        },
         version = config.version,
     }
 end
