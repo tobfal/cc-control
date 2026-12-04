@@ -2,6 +2,7 @@ local config = dofile("/config.lua")
 local slots = dofile("/slots.lua")
 local nav = dofile("/nav.lua")
 local idle = dofile("/idle.lua")
+idle.setShell(shell)
 local pos = dofile("/pos.lua")
 
 local w, h = term.getSize()

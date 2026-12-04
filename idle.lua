@@ -10,6 +10,11 @@ local idle = {}
 local PROTOCOL = config.protocol
 local side
 local active = false
+local programShell
+
+function idle.setShell(value)
+    programShell = value
+end
 
 local SETTABLE = {
     pattern = "string", geoLength = "number", branches = "number", length = "number",
@@ -155,7 +160,11 @@ end
 
 local function runStrip(...)
     local args = { ... }
-    return withPickaxe(function() shell.run("/strip", table.unpack(args)) end)
+    if not programShell then
+        log.write("idle: no shell available to run strip")
+        return false
+    end
+    return withPickaxe(function() programShell.run("/strip", table.unpack(args)) end)
 end
 
 local handlers = {}
@@ -295,7 +304,7 @@ function idle.handle(id, message, protocol)
         if seen[key] then return true end
         seen[key] = true
     end
-    log.write("remote %s from %d", command, id)
+    if command ~= "status" then log.write("remote %s from %d", command, id) end
     handler(id, message)
     return true
 end
