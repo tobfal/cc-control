@@ -1,6 +1,9 @@
 local config = dofile("/config.lua")
 local comms = dofile("/comms.lua")
+local slots = dofile("/slots.lua")
 local args = { ... }
+
+slots.arrange()
 
 local branches = tonumber(args[1]) or config.get("branches")
 local branchLength = tonumber(args[2]) or config.get("length")
@@ -258,13 +261,13 @@ if args[1] == "unload" then
 end
 
 if not hasChest() then
-    print(("Warning: no ender chest in slot %d."):format(CHEST_SLOT))
+    print("Warning: no ender chest found.")
 end
 
 if hasComms then
     print("Modem found, remote control enabled.")
 else
-    print(("No wireless modem in slot %d, remote control disabled."):format(MODEM_SLOT))
+    print("No wireless modem found, remote control disabled.")
 end
 
 local function hasFuelFor(moves)

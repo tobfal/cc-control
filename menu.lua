@@ -1,4 +1,5 @@
 local config = dofile("/config.lua")
+local slots = dofile("/slots.lua")
 
 local w, h = term.getSize()
 local isColor = term.isColor()
@@ -78,10 +79,8 @@ local function draw(title, items, selected, hint)
 
     local chestSlot = config.get("chestSlot")
     local modemSlot = config.get("modemSlot")
-    local chestItem = turtle.getItemDetail(chestSlot)
-    local modemItem = turtle.getItemDetail(modemSlot)
-    local chest = chestItem and chestItem.name == config.chestItem and "ok" or ("slot " .. chestSlot)
-    local modem = modemItem and modemItem.name:find("wireless_modem") and "ok" or ("slot " .. modemSlot)
+    local chest = slots.isChest(turtle.getItemDetail(chestSlot)) and "ok" or "missing"
+    local modem = slots.isModem(turtle.getItemDetail(modemSlot)) and "ok" or "missing"
     writeAt(2, 2, ("Chest: %s  Modem: %s"):format(chest, modem), colors.white, colors.black)
 
     for i, item in ipairs(items) do
@@ -102,7 +101,9 @@ local function runMenu(title, items, hint, canGoBack)
     while true do
         draw(title, items, selected, hint)
         local event, key = os.pullEvent()
-        if event == "key" then
+        if event == "turtle_inventory" then
+            slots.arrange()
+        elseif event == "key" then
             local item = items[selected]
             if key == keys.up then
                 selected = selected == 1 and #items or selected - 1
@@ -167,5 +168,6 @@ local mainItems = {
     { label = function() return "Exit to shell" end, back = true },
 }
 
+slots.arrange()
 runMenu("Strip Miner", mainItems, "Arrows select  Enter ok", false)
 resetScreen()

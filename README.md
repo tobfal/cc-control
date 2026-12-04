@@ -4,7 +4,7 @@ Strip mining program for ComputerCraft mining turtles with an arrow-key menu, au
 
 ## Install
 
-Put an EnderStorage ender chest in slot 16, optionally a wireless or ender modem in slot 15, and some fuel in the turtle, then run:
+Put an EnderStorage ender chest, optionally a wireless or ender modem, and some fuel anywhere in the turtle's inventory. The turtle moves the chest to slot 16 and the modem to slot 15 by itself. Then run:
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua
@@ -19,12 +19,13 @@ The turtle downloads all files, reboots and opens the menu. On every boot it che
 - `strip.lua` the strip miner (`strip [branches] [length]` or `strip unload`)
 - `update.lua` downloads changed files from this repository
 - `comms.lua` remote status and commands over rednet
+- `slots.lua` moves the ender chest and modem into their slots
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
 
 ## Remote control
 
-If a wireless modem is in slot 15, the turtle swaps its pickaxe for the modem every few steps (setting "Check-in every") and after each branch. The chunk controller stays equipped. During a check-in it broadcasts its status and listens for commands for `listenTime` seconds, then equips the pickaxe again. Commands sent outside a check-in are missed, so a remote should resend until it gets an ack.
+If the turtle has a wireless modem, the turtle swaps its pickaxe for the modem every few steps (setting "Check-in every") and after each branch. The chunk controller stays equipped. During a check-in it broadcasts its status and listens for commands for `listenTime` seconds, then equips the pickaxe again. Commands sent outside a check-in are missed, so a remote should resend until it gets an ack.
 
 All messages use the rednet protocol `stripminer`.
 

@@ -31,6 +31,7 @@ config.files = {
     "menu.lua",
     "strip.lua",
     "comms.lua",
+    "slots.lua",
 }
 
 local PREFIX = "strip."
