@@ -1,8 +1,22 @@
-local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
+local API = "https://api.github.com/repos/tobfal/cc-stripminer/commits/main"
+local RAW = "https://raw.githubusercontent.com/tobfal/cc-stripminer/"
+
+local function resolveBase(fallback)
+    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    if response then
+        local sha = (response.readAll() or ""):match("^%x+")
+        response.close()
+        if sha and #sha >= 7 then return RAW .. sha .. "/", sha end
+    end
+    return fallback, nil
+end
+
+local REPO, sha = resolveBase(RAW .. "main/")
+if sha then print("Installing commit " .. sha:sub(1, 7)) end
 
 local function download(path)
     local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
-    local response = http.get(REPO .. path .. "?t=" .. stamp)
+    local response = http.get(REPO .. path .. (sha and "" or "?t=" .. stamp))
     if not response then error("Download failed: " .. path) end
     local body = response.readAll() or ""
     response.close()

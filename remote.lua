@@ -328,12 +328,24 @@ local function turtleMenu(id)
     end
 end
 
+local function latestBase()
+    local response = http.get("https://api.github.com/repos/tobfal/cc-stripminer/commits/main",
+        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    if response then
+        local sha = (response.readAll() or ""):match("^%x+")
+        response.close()
+        if sha and #sha >= 7 then return "https://raw.githubusercontent.com/tobfal/cc-stripminer/" .. sha .. "/" end
+    end
+    return REPO
+end
+
 local function updateRemote()
     clear()
     print("Updating remote...")
+    local base = http and latestBase() or REPO
     for _, path in ipairs({ "config.lua", "remote.lua" }) do
         local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
-        local response = http and http.get(REPO .. path .. "?t=" .. stamp)
+        local response = http and http.get(base .. path .. "?t=" .. stamp)
         if not response then
             print("Download failed: " .. path)
         else
