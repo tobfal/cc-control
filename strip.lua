@@ -66,6 +66,7 @@ local unload
 local abort = false
 local stepsSinceCheckIn = 0
 local checkIn
+local statusPhase
 local stopRequested = false
 local updateRequested = false
 local veinBudget = 0
@@ -196,10 +197,20 @@ local function dump(side)
     for _, slot in ipairs(SLOTS) do
         if slot ~= keep and turtle.getItemCount(slot) > 0 then
             turtle.select(slot)
-            while turtle.getItemCount(slot) > 0 do
+            local waited = 0
+            while turtle.getItemCount(slot) > 0 and not abort do
                 if not side.drop() then
-                    print("Ender chest is full, waiting...")
+                    if waited == 0 then
+                        print("Ender chest is full, waiting...")
+                        log.write("ender chest full")
+                    end
                     sleep(5)
+                    waited = waited + 1
+                    if waited % 3 == 0 and checkIn and nav.active() then
+                        statusPhase = "chest_full"
+                        checkIn()
+                        statusPhase = nil
+                    end
                 end
             end
         end
@@ -705,7 +716,7 @@ local function status(override)
         type = "status",
         id = os.getComputerID(),
         label = os.getComputerLabel(),
-        phase = override or job.phase,
+        phase = override or statusPhase or job.phase,
         branch = job.mode == "line" and nav.z() or (job.branches == 0 and job.branch or math.min(job.branch, job.branches)),
         branches = job.mode == "line" and job.lineLength or job.branches,
         mode = job.mode or "branch",

@@ -72,7 +72,7 @@ Give the turtle its coordinates and facing once ("Pos" in the menu or "Set posit
 
 ### Protocol
 
-All messages use the rednet protocol `stripminer`. Commands are `{ type = "command", command = "...", target = id or label, seq = number }`; `seq` stops a resent command from running twice. Every command gets `{ type = "ack", command = ..., ok = known }`, idle turtles also send `{ type = "result", command = ..., ok = ..., message = ... }`. Status messages contain `phase` (`idle`, `mining`, `paused`, `waiting`, `returning`, `done`), `fuel`, `world` (`x`, `y`, `z`, `facing` 0 = north), `version` and more.
+All messages use the rednet protocol `stripminer`. Commands are `{ type = "command", command = "...", target = id or label, seq = number }`; `seq` stops a resent command from running twice. Every command gets `{ type = "ack", command = ..., ok = known }`, idle turtles also send `{ type = "result", command = ..., ok = ..., message = ... }`. Status messages contain `phase` (`idle`, `mining`, `paused`, `waiting`, `chest_full`, `returning`, `done`), `fuel`, `world` (`x`, `y`, `z`, `facing` 0 = north), `version` and more.
 
 | Command | Idle | Mining | Extra fields |
 | --- | --- | --- | --- |
