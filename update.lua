@@ -14,7 +14,8 @@ local config = dofile("/config.lua")
 local oldVersion = config.version or "unknown"
 
 local function fetch(path)
-    local response = http.get(config.repo .. path)
+    local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
+    local response = http.get(config.repo .. path .. "?t=" .. stamp)
     if not response then return nil end
     local body = response.readAll() or ""
     response.close()

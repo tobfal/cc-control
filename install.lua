@@ -1,7 +1,8 @@
 local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 
 local function download(path)
-    local response = http.get(REPO .. path)
+    local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
+    local response = http.get(REPO .. path .. "?t=" .. stamp)
     if not response then error("Download failed: " .. path) end
     local body = response.readAll() or ""
     response.close()
