@@ -3,6 +3,7 @@ local comms = dofile("/comms.lua")
 local slots = dofile("/slots.lua")
 local nav = dofile("/nav.lua")
 local tools = dofile("/tools.lua")
+local log = dofile("/log.lua")
 local args = { ... }
 local mode = args[1]
 
@@ -315,6 +316,7 @@ unload = function(keepTrash, fuelTarget)
     turtle.select(SLOTS[1])
     unloading = false
     if not done then print("Could not place ender chest.") end
+    log.write("unload %s, fuel %s, free slots %d", done and "ok" or "failed", tostring(turtle.getFuelLevel()), freeSlots())
     return done
 end
 
@@ -482,8 +484,12 @@ local function scanOnce()
         if not canAfford(cost + 4) then
             reason = ("not enough fuel for a scan (cost %d)"):format(cost)
         else
-            for _ = 1, 20 do
-                local ok, result, err = pcall(scanner.scan, SCAN_RADIUS)
+            local scanFn = scanner.scan or scanner.scanBlocks
+            if not scanFn then
+                reason = "scanner has neither scan nor scanBlocks"
+            end
+            for _ = 1, scanFn and 20 or 0 do
+                local ok, result, err = pcall(scanFn, SCAN_RADIUS)
                 if ok and type(result) == "table" then
                     blocks = result
                     break
@@ -604,6 +610,7 @@ end
 local function scanFailed(reason)
     scanFailures = scanFailures + 1
     print("Scan problem: " .. tostring(reason))
+    log.write("scan problem %d: %s", scanFailures, tostring(reason))
     if scanFailures >= 3 then
         scannerFailed = true
         print("Geo scanner off for this run, checking walls instead. See /scan.log")
@@ -620,6 +627,7 @@ local function geoScan()
     if not job.worldRot then
         local rot, info, tooEarly = calibrate(blocks)
         logScan(blocks, note, info)
+        log.write("calibration at %d,%d,%d: %s, %s", nav.x(), nav.y(), nav.z(), tostring(rot), tostring(info))
         if not rot then
             if not tooEarly then scanFailed("calibration failed, " .. tostring(info)) end
             return
@@ -643,12 +651,14 @@ local function geoScan()
             end
         end
     end
+    log.write("scan at %d,%d,%d: %d blocks, %d ore targets", x0, y0, z0, #blocks, #targets)
     if #targets == 0 then return end
 
     local facing = nav.facing()
     local line = isLineMode()
-    local record = not line and "push" or nil
     local travelled = 0
+    job.excursion = { x = x0, y = y0, z = z0, facing = facing }
+    nav.save()
     while #targets > 0 and not abort do
         local bestIndex, bestDistance
         for i, target in ipairs(targets) do
@@ -661,15 +671,18 @@ local function geoScan()
         local used = line and travelled or nav.veinDepth()
         if used + bestDistance > SCAN_BUDGET then break end
         if not canAfford(2 * bestDistance + 4) then break end
-        if not travelTo(target.x, target.y, target.z, record, false) then break end
+        if not travelTo(target.x, target.y, target.z, nil, false) then break end
         travelled = travelled + bestDistance
     end
     if line then
         returnToLine(z0)
     else
-        undoVein()
+        travelTo(x0, y0, z0, nil, true)
         nav.face(facing)
     end
+    job.excursion = nil
+    nav.save()
+    log.write("excursion done: %d moves out, %d targets left", travelled, #targets)
 end
 
 local function status(override)
@@ -1025,14 +1038,22 @@ if mode == "resume" then
     else
         print(("Resuming at x=%d y=%d z=%d, branch %s."):format(nav.x(), nav.y(), nav.z(), branchText(job.branch)))
     end
+    log.write("resume at %d,%d,%d facing %d, phase %s, mode %s", nav.x(), nav.y(), nav.z(), nav.facing(), tostring(job.phase), tostring(job.mode))
     recoverChest()
     if not resolveFacing() then
+        log.write("resume stopped: facing could not be resolved")
         job.halted = true
         nav.save()
         print("Could not work out which way the turtle is facing. Resume stopped.")
         return
     end
     undoVein()
+    if job.excursion then
+        travelTo(job.excursion.x, job.excursion.y, job.excursion.z, nil, true)
+        nav.face(job.excursion.facing)
+        job.excursion = nil
+        nav.save()
+    end
     goToY(0)
     if job.phase == "waiting" then job.phase = "mining" end
     if job.phase == "mining" and job.mode ~= "line" then
@@ -1049,7 +1070,7 @@ else
         branches = branches,
         length = branchLength,
         spacing = spacing,
-        mode = hasScanner and "line" or "branch",
+        mode = (hasScanner and config.get("pattern") == "line") and "line" or "branch",
         lineLength = config.get("geoLength"),
     })
 end
@@ -1071,6 +1092,12 @@ end
 local totalMoves = isLineMode() and 2 * math.max(nav.job().lineLength, 64) or math.max(branches, 1) * (2 * spacing + 4 * branchLength)
 if mode ~= "resume" and not unlimited() and turtle.getFuelLevel() < totalMoves then
     print(("Warning: full run needs about %d fuel, have %d."):format(totalMoves, turtle.getFuelLevel()))
+end
+
+log.write("start v%s mode=%s args=%s scanner=%s modem=%s chest=%s fuel=%s", tostring(config.version), tostring(mode), tostring(args[1]), tostring(hasScanner), tostring(hasComms), tostring(hasChest()), tostring(turtle.getFuelLevel()))
+if nav.active() then
+    local job = nav.job()
+    log.write("job: pattern=%s branches=%s length=%s spacing=%s lineLength=%s", tostring(job.mode), tostring(job.branches), tostring(job.length), tostring(job.spacing), tostring(job.lineLength))
 end
 
 local function run()
@@ -1097,11 +1124,13 @@ local function run()
     nav.save()
     checkIn()
     nav.clear()
+    log.write("done")
     print("Done.")
 end
 
 local ok, err = pcall(run)
 if not ok then
+    log.write("stopped with error: %s", tostring(err))
     if nav.active() then
         nav.job().halted = true
         nav.save()

@@ -254,6 +254,10 @@ local settingsItems = {
     toggleItem("Vein mining", "veinMine"),
     toggleItem("Geo scanner", "geoScan"),
     {
+        label = function() return ("%-15s< %s >"):format("Scan pattern", config.get("pattern")) end,
+        change = function() config.set("pattern", config.get("pattern") == "line" and "strip" or "line") end,
+    },
+    {
         label = function()
             local value = config.get("geoLength")
             return ("%-15s< %s >"):format("Line length", value == 0 and "endless" or tostring(value))
@@ -267,7 +271,8 @@ local settingsItems = {
 local mainItems = {
     {
         label = function()
-            if config.get("geoScan") and slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))) then
+            local scanner = config.get("geoScan") and slots.isScanner(turtle.getItemDetail(config.get("scannerSlot")))
+            if scanner and config.get("pattern") == "line" then
                 local length = config.get("geoLength")
                 return ("Start geo mining (%s)"):format(length == 0 and "endless" or tostring(length))
             end
@@ -300,6 +305,13 @@ local mainItems = {
     {
         label = function() return "Name: " .. (os.getComputerLabel() or "none") end,
         run = rename,
+    },
+    {
+        label = function() return "Diagnostics" end,
+        run = function()
+            shell.run("/diag")
+            pause()
+        end,
     },
     { label = function() return "Check for updates" end, run = checkUpdates },
     { label = function() return "Exit to shell" end, back = true },

@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.2.0"
+config.version = "1.3.0"
 
 config.defaults = {
     branches = 10,
@@ -22,6 +22,7 @@ config.defaults = {
     scanInterval = 16,
     scanBudget = 512,
     geoLength = 256,
+    pattern = "line",
     fuelFromChest = true,
 }
 
@@ -75,6 +76,8 @@ config.files = {
     "slots.lua",
     "nav.lua",
     "tools.lua",
+    "log.lua",
+    "diag.lua",
 }
 
 local PREFIX = "strip."
