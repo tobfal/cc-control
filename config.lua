@@ -9,6 +9,14 @@ config.defaults = {
     chestSlot = 16,
 }
 
+config.chestItem = "enderstorage:ender_chest"
+
+config.preferredFuel = {
+    ["minecraft:coal"] = true,
+    ["minecraft:charcoal"] = true,
+    ["minecraft:coal_block"] = true,
+}
+
 config.repo = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 
 config.files = {

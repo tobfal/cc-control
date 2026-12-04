@@ -77,7 +77,8 @@ local function draw(title, items, selected, hint)
     writeAt(w - #fuel, 1, fuel, accentFg, accentBg)
 
     local chestSlot = config.get("chestSlot")
-    local chest = turtle.getItemCount(chestSlot) > 0 and "Ender chest: ok"
+    local item = turtle.getItemDetail(chestSlot)
+    local chest = item and item.name == config.chestItem and "Ender chest: ok"
         or ("Ender chest: missing (slot %d)"):format(chestSlot)
     writeAt(2, 2, chest, colors.white, colors.black)
 
@@ -131,8 +132,8 @@ local settingsItems = {
     numberItem("Branches", "branches", 1, 1),
     numberItem("Branch length", "length", 1, 1),
     numberItem("Spacing", "spacing", 1, 2),
-    numberItem("Min fuel", "minFuel", 50, 0),
-    numberItem("Refuel to", "refuelTarget", 250, 0),
+    numberItem("Min fuel", "minFuel", 50, 50),
+    numberItem("Refuel to", "refuelTarget", 250, 250),
     { label = function() return "Reset to defaults" end, run = config.reset },
     { label = function() return "Back" end, back = true },
 }

@@ -28,18 +28,34 @@ local function readFile(path)
     return content
 end
 
-for _, path in ipairs(config.files) do
-    local remote = fetch(path)
-    if not remote then
-        print("Download failed: " .. path)
-    elseif not load(remote, path) then
-        print("Invalid Lua, skipped: " .. path)
-    elseif remote ~= readFile("/" .. path) then
-        local file = fs.open("/" .. path, "w")
-        file.write(remote)
-        file.close()
-        changed[#changed + 1] = path
-        print("Updated " .. path)
+local checked = {}
+
+local function updateFiles(files)
+    for _, path in ipairs(files) do
+        if not checked[path] then
+            checked[path] = true
+            local remote = fetch(path)
+            if not remote then
+                print("Download failed: " .. path)
+            elseif not load(remote, path) then
+                print("Invalid Lua, skipped: " .. path)
+            elseif remote ~= readFile("/" .. path) then
+                local file = fs.open("/" .. path, "w")
+                file.write(remote)
+                file.close()
+                changed[#changed + 1] = path
+                print("Updated " .. path)
+            end
+        end
+    end
+end
+
+updateFiles(config.files)
+
+for _, path in ipairs(changed) do
+    if path == "config.lua" then
+        updateFiles(dofile("/config.lua").files)
+        break
     end
 end
 
