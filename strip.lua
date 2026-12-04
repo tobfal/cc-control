@@ -241,6 +241,7 @@ local function stepVertical(dir, record, mustSucceed)
 end
 
 local function homeCost()
+    if branches == 0 then return 2 * nav.veinDepth() + 5 end
     return math.abs(nav.x()) + math.abs(nav.y()) + math.abs(nav.z()) + 2 * nav.veinDepth() + 5
 end
 
@@ -328,13 +329,34 @@ local function checkIn()
     end
 end
 
+local function waitForFuel(extra)
+    local job = nav.job()
+    job.phase = "waiting"
+    nav.save()
+    print("Out of fuel, waiting here. Put fuel into the inventory.")
+    while not abort and not canAfford(extra) do
+        checkIn()
+        if not abort then waitForInventory(30) end
+    end
+    if not abort then
+        job.phase = "mining"
+        nav.save()
+        print("Fuel received, continuing.")
+    end
+end
+
 local function mineStep()
     if not canAfford(2) then
-        abort = true
-        nav.job().phase = "returning"
-        nav.save()
-        print("Fuel low, returning to start.")
-        return
+        if branches == 0 then
+            waitForFuel(2)
+            if abort then return end
+        else
+            abort = true
+            nav.job().phase = "returning"
+            nav.save()
+            print("Fuel low, returning to start.")
+            return
+        end
     end
     ensureSpace(4)
     stepForward(nil, true)
@@ -420,10 +442,16 @@ local function mine()
     while not abort and (branches == 0 or b <= branches) do
         local target = b * spacing
         if job.side == nil then
-            local needed = (target - nav.z()) + 4 * branchLength + target + VEIN_RESERVE
-            if not hasFuelFor(needed) then
-                print("Not enough fuel for the next branch, returning to start.")
-                break
+            if branches == 0 then
+                local needed = spacing + 4 * branchLength + VEIN_RESERVE
+                if not canAfford(needed) then waitForFuel(needed) end
+                if abort then break end
+            else
+                local needed = (target - nav.z()) + 4 * branchLength + target + VEIN_RESERVE
+                if not hasFuelFor(needed) then
+                    print("Not enough fuel for the next branch, returning to start.")
+                    break
+                end
             end
         end
         job.branch = b
@@ -503,6 +531,7 @@ if mode == "resume" then
     end
     undoVein()
     goToY(0)
+    if job.phase == "waiting" then job.phase = "mining" end
     if job.phase == "mining" then
         clear(SIDES.up)
         clear(SIDES.down)
@@ -527,7 +556,7 @@ else
     print("No wireless modem found, remote control disabled.")
 end
 
-if branches == 0 then print("Endless mode: mining until fuel only covers the way home.") end
+if branches == 0 then print("Endless mode: mining until stopped, waits in place when out of fuel.") end
 local totalMoves = math.max(branches, 1) * (2 * spacing + 4 * branchLength)
 if mode ~= "resume" and not unlimited() and turtle.getFuelLevel() < totalMoves then
     print(("Warning: full run needs about %d fuel, have %d."):format(totalMoves, turtle.getFuelLevel()))

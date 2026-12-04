@@ -26,7 +26,7 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 
 ## Mining behaviour
 
-- **Endless mode:** set "Branches" to 0 (shown as "endless") or run `strip 0 <length>`. The turtle keeps adding branches until its fuel only covers the way home, or until it gets the `home` command, then returns and unloads.
+- **Endless mode:** set "Branches" to 0 (shown as "endless") or run `strip 0 <length>`. The turtle keeps adding branches and never reserves fuel for the way home, since it unloads through the ender chest anyway. When it runs out of fuel it waits in the tunnel with phase `waiting`, keeps reporting its position over the modem, and continues as soon as fuel is put into its inventory. The `home` command still brings it back.
 
 - **Trash:** cobblestone, stone, deepslate, dirt, gravel, tuff, andesite, diorite, granite, calcite and netherrack are dropped in the tunnel before unloading, so the ender chest only receives useful items. The list is `config.trash`, and it can be switched off with "Drop trash" in the settings.
 - **Ore veins:** at every step the turtle checks the walls left and right at its own height and the blocks it digs above and below. When it finds an ore (`c:ores` or `forge:ores` tag, a name ending in `_ore`, or `config.extraOres`) it follows the whole vein and comes back to the tunnel. `veinLimit` caps the blocks per vein. Switch it off with "Vein mining" in the settings.
@@ -48,7 +48,7 @@ Status (broadcast by the turtle):
   x = -4, y = 0, z = 9, position = 9, fuel = 812, freeSlots = 11, chest = true }
 ```
 
-`phase` is `mining`, `paused`, `returning` or `done`. `x`, `y`, `z` are relative to the start: `z` along the main tunnel, `x` positive to the right, `y` up.
+`phase` is `mining`, `paused`, `waiting` (endless mode, out of fuel), `returning` or `done`. `x`, `y`, `z` are relative to the start: `z` along the main tunnel, `x` positive to the right, `y` up.
 
 Command (sent to the turtle):
 
