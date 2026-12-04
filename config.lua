@@ -11,10 +11,32 @@ config.defaults = {
     pickaxeSide = "right",
     commInterval = 8,
     listenTime = 1,
+    dropTrash = true,
+    veinMine = true,
+    veinLimit = 32,
 }
 
 config.chestItem = "enderstorage:ender_chest"
 config.protocol = "stripminer"
+
+config.trash = {
+    ["minecraft:cobblestone"] = true,
+    ["minecraft:cobbled_deepslate"] = true,
+    ["minecraft:stone"] = true,
+    ["minecraft:deepslate"] = true,
+    ["minecraft:dirt"] = true,
+    ["minecraft:gravel"] = true,
+    ["minecraft:tuff"] = true,
+    ["minecraft:andesite"] = true,
+    ["minecraft:diorite"] = true,
+    ["minecraft:granite"] = true,
+    ["minecraft:calcite"] = true,
+    ["minecraft:netherrack"] = true,
+}
+
+config.extraOres = {
+    ["minecraft:ancient_debris"] = true,
+}
 
 config.preferredFuel = {
     ["minecraft:coal"] = true,
@@ -32,6 +54,7 @@ config.files = {
     "strip.lua",
     "comms.lua",
     "slots.lua",
+    "nav.lua",
 }
 
 local PREFIX = "strip."

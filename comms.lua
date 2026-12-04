@@ -24,6 +24,40 @@ local function detectPickaxeSide()
     return config.get("pickaxeSide")
 end
 
+local function sideHasModem(name)
+    if turtle.getEquippedLeft and turtle.getEquippedRight then
+        if name == "left" then return isModem(turtle.getEquippedLeft()) end
+        return isModem(turtle.getEquippedRight())
+    end
+    return peripheral.hasType(name, "modem")
+end
+
+function comms.restoreTool()
+    local pickaxeSlot
+    for slot = 1, 16 do
+        if isPickaxe(turtle.getItemDetail(slot)) then
+            pickaxeSlot = slot
+            break
+        end
+    end
+    if not pickaxeSlot then return false end
+    for _, name in ipairs({ "left", "right" }) do
+        if sideHasModem(name) then
+            local previous = turtle.getSelectedSlot()
+            turtle.select(pickaxeSlot)
+            local ok
+            if name == "left" then
+                ok = turtle.equipLeft()
+            else
+                ok = turtle.equipRight()
+            end
+            turtle.select(previous)
+            return ok
+        end
+    end
+    return false
+end
+
 function comms.init()
     side = nil
     if isModem(turtle.getItemDetail(MODEM_SLOT)) then

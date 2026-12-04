@@ -1,5 +1,6 @@
 local config = dofile("/config.lua")
 local slots = dofile("/slots.lua")
+local nav = dofile("/nav.lua")
 
 local w, h = term.getSize()
 local isColor = term.isColor()
@@ -99,7 +100,28 @@ local function checkItems()
     os.pullEvent("key")
 end
 
+local function hasSavedRun()
+    local saved = nav.saved()
+    return saved ~= nil and saved.job.phase ~= "done"
+end
+
+local function confirm(text)
+    writeAt(2, h, text, colors.white, colors.black)
+    while true do
+        local _, key = os.pullEvent("key")
+        if key == keys.enter or key == keys.numPadEnter then return true end
+        if key == keys.backspace then return false end
+    end
+end
+
 local function startMining()
+    if hasSavedRun() then
+        resetScreen()
+        print("A saved run exists and will be")
+        print("discarded if you start a new one.")
+        if not confirm("Enter start new  Bksp cancel") then return end
+        resetScreen()
+    end
     slots.arrange()
     local checks, blocked, warnings = slots.check()
     if blocked or warnings then
@@ -110,12 +132,7 @@ local function startMining()
             os.pullEvent("key")
             return
         end
-        writeAt(2, h, "Enter start  Bksp cancel", colors.white, colors.black)
-        while true do
-            local _, key = os.pullEvent("key")
-            if key == keys.enter or key == keys.numPadEnter then break end
-            if key == keys.backspace then return end
-        end
+        if not confirm("Enter start  Bksp cancel") then return end
         resetScreen()
     end
     shell.run("/strip")
@@ -148,9 +165,19 @@ local function draw(title, items, selected, hint)
     writeAt(2, h, hint, colors.white, colors.black)
 end
 
-local function runMenu(title, items, hint, canGoBack)
+local function visibleItems(all)
+    local list = {}
+    for _, item in ipairs(all) do
+        if not item.visible or item.visible() then list[#list + 1] = item end
+    end
+    return list
+end
+
+local function runMenu(title, allItems, hint, canGoBack)
     local selected = 1
     while true do
+        local items = visibleItems(allItems)
+        if selected > #items then selected = #items end
         draw(title, items, selected, hint)
         local event, key = os.pullEvent()
         if event == "turtle_inventory" then
@@ -183,6 +210,13 @@ local function numberItem(label, key, step, min)
     }
 end
 
+local function toggleItem(label, key)
+    return {
+        label = function() return ("%-15s< %s >"):format(label, config.get(key) and "on" or "off") end,
+        change = function() config.set(key, not config.get(key)) end,
+    }
+end
+
 local settingsItems = {
     numberItem("Branches", "branches", 1, 1),
     numberItem("Branch length", "length", 1, 1),
@@ -190,8 +224,9 @@ local settingsItems = {
     numberItem("Min fuel", "minFuel", 50, 50),
     numberItem("Refuel to", "refuelTarget", 250, 250),
     numberItem("Check-in every", "commInterval", 1, 1),
+    toggleItem("Drop trash", "dropTrash"),
+    toggleItem("Vein mining", "veinMine"),
     { label = function() return "Reset to defaults" end, run = config.reset },
-    { label = function() return "Back" end, back = true },
 }
 
 local mainItems = {
@@ -200,6 +235,14 @@ local mainItems = {
             return ("Start strip mine (%dx%d)"):format(config.get("branches"), config.get("length"))
         end,
         run = startMining,
+    },
+    {
+        label = function() return "Resume saved run" end,
+        visible = hasSavedRun,
+        run = function()
+            shell.run("/strip", "resume")
+            pause()
+        end,
     },
     { label = function() return "Check items" end, run = checkItems },
     {

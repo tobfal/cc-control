@@ -19,9 +19,19 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `strip.lua` the strip miner (`strip [branches] [length]` or `strip unload`)
 - `update.lua` downloads changed files from this repository
 - `comms.lua` remote status and commands over rednet
-- `slots.lua` moves the ender chest and modem into their slots
+- `slots.lua` moves the ender chest and modem into their slots and checks equipment
+- `nav.lua` tracks position and facing and saves them for resuming
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
+
+## Mining behaviour
+
+- **Trash:** cobblestone, stone, deepslate, dirt, gravel, tuff, andesite, diorite, granite, calcite and netherrack are dropped in the tunnel before unloading, so the ender chest only receives useful items. The list is `config.trash`, and it can be switched off with "Drop trash" in the settings.
+- **Ore veins:** at every step the turtle checks the walls left and right at its own height and the blocks it digs above and below. When it finds an ore (`c:ores` or `forge:ores` tag, a name ending in `_ore`, or `config.extraOres`) it follows the whole vein and comes back to the tunnel. `veinLimit` caps the blocks per vein. Switch it off with "Vein mining" in the settings.
+- **Resume:** position, facing and progress are saved before and after every move and turn in `/.miner_state`. After a server restart or a chunk reload the turtle finds the saved run on boot and resumes after a 10 second countdown (press any key to go to the menu instead, where "Resume saved run" is available). An interrupted move is recovered from the fuel level. After an interrupted turn the turtle works out its facing by comparing the walls around it with the cells it has already visited, and stops instead of guessing if that is not possible. An ender chest that was placed during the interruption is picked up again, a modem that was equipped is swapped back for the pickaxe, and a vein that was being mined is backed out before mining continues.
+- A run stopped by an error or Ctrl+T is not resumed automatically, only through "Resume saved run" in the menu, in case the turtle was moved in the meantime.
+- With unlimited fuel an interrupted move cannot be detected, so such a run is not resumed.
+- **Fuel:** before every step and every vein block the turtle checks that it has enough fuel to get home and turns back if not.
 
 ## Remote control
 
@@ -33,10 +43,10 @@ Status (broadcast by the turtle):
 
 ```lua
 { type = "status", id = 7, label = "Miner1", phase = "mining", branch = 3, branches = 10,
-  position = 9, fuel = 812, freeSlots = 11, chest = true }
+  x = -4, y = 0, z = 9, position = 9, fuel = 812, freeSlots = 11, chest = true }
 ```
 
-`phase` is `mining`, `paused`, `returning` or `done`.
+`phase` is `mining`, `paused`, `returning` or `done`. `x`, `y`, `z` are relative to the start: `z` along the main tunnel, `x` positive to the right, `y` up.
 
 Command (sent to the turtle):
 
