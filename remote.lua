@@ -246,6 +246,9 @@ local SETTINGS = {
     { key = "geoScan", label = "geo scanner (on/off)" },
     { key = "fuelFromChest", label = "fuel from chest" },
     { key = "yRange", label = "max Y offset" },
+    { key = "refuelTarget", label = "refuel to" },
+    { key = "minFuel", label = "min fuel" },
+    { key = "commInterval", label = "check-in every N moves" },
     { key = "group", label = "group (password)" },
 }
 
