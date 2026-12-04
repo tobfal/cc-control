@@ -47,16 +47,7 @@ local function fillLine(y, bg)
 end
 
 local function refuelAll()
-    local before = fuelText()
-    local chestSlot = config.get("chestSlot")
-    for slot = 1, 16 do
-        if slot ~= chestSlot then
-            turtle.select(slot)
-            turtle.refuel()
-        end
-    end
-    turtle.select(1)
-    print(("Fuel: %s -> %s"):format(before, fuelText()))
+    shell.run("/strip", "fuel")
     pause()
 end
 
@@ -327,7 +318,7 @@ local mainItems = {
         keepRemote = true,
         run = function() runMenu("Settings", settingsItems, "<> change  Bksp back", true) end,
     },
-    { label = function() return "Refuel from inventory" end, run = refuelAll },
+    { label = function() return "Refuel" end, run = refuelAll },
     {
         label = function() return "Unload into ender chest" end,
         run = function()

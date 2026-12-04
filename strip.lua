@@ -291,7 +291,7 @@ local function rememberChest(sideName)
     nav.save()
 end
 
-unload = function(keepTrash, fuelTarget)
+unload = function(keepTrash, fuelTarget, fuelOnly)
     if not hasChest() then slots.arrange() end
     if not hasChest() then
         print(("No ender chest in slot %d, cannot unload."):format(CHEST_SLOT))
@@ -306,7 +306,7 @@ unload = function(keepTrash, fuelTarget)
         if i == #candidates then clear(side) end
         rememberChest(name)
         if placeChest(side) then
-            dump(side)
+            if not fuelOnly then dump(side) end
             takeFuel(name, fuelTarget or REFUEL_TARGET)
             turtle.select(CHEST_SLOT)
             side.dig()
@@ -949,6 +949,17 @@ end
 
 if mode == "unload" then
     unload(true)
+    return
+end
+
+if mode == "fuel" then
+    local before = turtle.getFuelLevel()
+    refuel(REFUEL_TARGET)
+    if not unlimited() and turtle.getFuelLevel() < REFUEL_TARGET and FUEL_FROM_CHEST then
+        unload(true, REFUEL_TARGET, true)
+    end
+    print(("Fuel: %s -> %s"):format(tostring(before), tostring(turtle.getFuelLevel())))
+    log.write("refuel %s -> %s", tostring(before), tostring(turtle.getFuelLevel()))
     return
 end
 

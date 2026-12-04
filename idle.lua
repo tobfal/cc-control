@@ -258,13 +258,7 @@ end
 
 function handlers.refuel(id)
     local before = turtle.getFuelLevel()
-    for slot = 1, 16 do
-        if slot ~= config.get("chestSlot") then
-            turtle.select(slot)
-            turtle.refuel()
-        end
-    end
-    turtle.select(1)
+    runStrip("fuel")
     reply(id, "refuel", true, ("fuel %s -> %s"):format(tostring(before), tostring(turtle.getFuelLevel())))
 end
 
