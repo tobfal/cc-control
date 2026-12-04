@@ -139,11 +139,24 @@ local function startMining()
     pause()
 end
 
+local function rename()
+    local current = os.getComputerLabel()
+    print("Current name: " .. (current or "none"))
+    print("New name (empty keeps it):")
+    local name = read()
+    if name and name:match("%S") then
+        os.setComputerLabel(name:match("^%s*(.-)%s*$"))
+        print("Name set to " .. os.getComputerLabel())
+        sleep(1)
+    end
+end
+
 local function draw(title, items, selected, hint)
     resetScreen()
     fillLine(1, accentBg)
-    writeAt(2, 1, title, accentFg, accentBg)
     local fuel = "Fuel " .. fuelText()
+    local text = type(title) == "function" and title() or title
+    writeAt(2, 1, text:sub(1, w - #fuel - 3), accentFg, accentBg)
     writeAt(w - #fuel, 1, fuel, accentFg, accentBg)
 
     local chestSlot = config.get("chestSlot")
@@ -264,10 +277,14 @@ local mainItems = {
             pause()
         end,
     },
+    {
+        label = function() return "Name: " .. (os.getComputerLabel() or "none") end,
+        run = rename,
+    },
     { label = function() return "Check for updates" end, run = checkUpdates },
     { label = function() return "Exit to shell" end, back = true },
 }
 
 slots.arrange()
-runMenu("Strip Miner", mainItems, "Arrows select  Enter ok", false)
+runMenu(function() return os.getComputerLabel() or "Strip Miner" end, mainItems, "Arrows select  Enter ok", false)
 resetScreen()

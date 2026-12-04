@@ -24,6 +24,10 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
 
+## Name
+
+"Name" in the menu sets the turtle's computer label. It is shown in the title bar, sent in every status message and can be used as `target` in commands. A labelled turtle also keeps its programs and saved run when it is broken and placed again.
+
 ## Mining behaviour
 
 - **Endless mode:** set "Branches" to 0 (shown as "endless") or run `strip 0 <length>`. The turtle keeps adding branches and never reserves fuel for the way home, since it unloads through the ender chest anyway. When it runs out of fuel it waits in the tunnel with phase `waiting`, keeps reporting its position over the modem, and continues as soon as fuel is put into its inventory. The `home` command still brings it back.
