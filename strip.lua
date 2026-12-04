@@ -23,6 +23,9 @@ local SCAN_RADIUS = config.get("scanRadius")
 local SCAN_INTERVAL = config.get("scanInterval")
 local SCAN_BUDGET = config.get("scanBudget")
 local hasScanner = config.get("geoScan") and slots.isScanner(turtle.getItemDetail(SCANNER_SLOT))
+local FUEL_FROM_CHEST = config.get("fuelFromChest")
+local PERIPHERAL_SIDES = { up = "top", down = "bottom", front = "front" }
+local SUCK = { up = turtle.suckUp, down = turtle.suckDown, front = turtle.suck }
 
 local branches, branchLength, spacing
 
@@ -76,9 +79,24 @@ local function refuel(target)
     turtle.select(SLOTS[1])
 end
 
+local lastFetchFail = -math.huge
+
+local function tryFetchFuel(target)
+    if not FUEL_FROM_CHEST or unloading or unlimited() then return false end
+    if os.clock() - lastFetchFail < 60 then return false end
+    local before = turtle.getFuelLevel()
+    unload(false, target)
+    if turtle.getFuelLevel() <= before then
+        lastFetchFail = os.clock()
+        return false
+    end
+    return true
+end
+
 local function ensureFuel()
     if unlimited() or turtle.getFuelLevel() >= math.max(MIN_FUEL, 1) then return end
     refuel(REFUEL_TARGET)
+    if turtle.getFuelLevel() < math.max(MIN_FUEL, 1) then tryFetchFuel(REFUEL_TARGET) end
     while turtle.getFuelLevel() == 0 do
         print("Out of fuel. Put fuel into the inventory.")
         os.pullEvent("turtle_inventory")
@@ -177,6 +195,80 @@ local function dump(side)
     end
 end
 
+local function isFuelName(name)
+    if type(name) ~= "string" or name:find("_ore") then return false end
+    return config.fuelItems[name] or name:find("coal") ~= nil
+end
+
+local function wrapChest(sideName)
+    for _ = 1, 5 do
+        local inventory = peripheral.wrap(PERIPHERAL_SIDES[sideName])
+        if inventory and inventory.list then return inventory end
+        sleep(0.2)
+    end
+end
+
+local function firstFreeSlot()
+    for _, slot in ipairs(SLOTS) do
+        if turtle.getItemCount(slot) == 0 then return slot end
+    end
+end
+
+local function moveToFront(inventory, name, list, size, fuelSlot)
+    if list[1] then
+        local free
+        for slot = 2, size do
+            if not list[slot] then
+                free = slot
+                break
+            end
+        end
+        if not free then return false end
+        local ok = pcall(inventory.pushItems, name, 1, nil, free)
+        if not ok or inventory.list()[1] ~= nil then return false end
+    end
+    local ok, moved = pcall(inventory.pushItems, name, fuelSlot, nil, 1)
+    return ok and type(moved) == "number" and moved > 0
+end
+
+local function takeFuel(sideName, target)
+    if not FUEL_FROM_CHEST or unlimited() then return end
+    target = math.min(target, turtle.getFuelLimit())
+    local inventory = wrapChest(sideName)
+    if not inventory then return end
+    local name = PERIPHERAL_SIDES[sideName]
+    local side = SIDES[sideName]
+    for _ = 1, 4 do
+        local before = turtle.getFuelLevel()
+        if before >= target then return end
+        local list, size = inventory.list(), inventory.size()
+        local fuelSlot, stacksBefore = nil, 0
+        for slot = 1, size do
+            local item = list[slot]
+            if item then
+                if isFuelName(item.name) then
+                    fuelSlot = slot
+                    break
+                end
+                stacksBefore = stacksBefore + 1
+            end
+        end
+        if not fuelSlot then return end
+        local inFront = fuelSlot == 1 or moveToFront(inventory, name, list, size, fuelSlot)
+        local sucks = inFront and 1 or stacksBefore + 1
+        if sucks > freeSlots() then return end
+        for _ = 1, sucks do
+            local slot = firstFreeSlot()
+            if not slot then break end
+            turtle.select(slot)
+            if not SUCK[sideName]() then break end
+        end
+        refuel(target)
+        if not inFront then dump(side) end
+        if turtle.getFuelLevel() <= before then return end
+    end
+end
+
 local function placeChest(side)
     if side.detect() then return false end
     turtle.select(CHEST_SLOT)
@@ -194,7 +286,7 @@ local function rememberChest(sideName)
     nav.save()
 end
 
-unload = function(keepTrash)
+unload = function(keepTrash, fuelTarget)
     if not hasChest() then slots.arrange() end
     if not hasChest() then
         print(("No ender chest in slot %d, cannot unload."):format(CHEST_SLOT))
@@ -210,6 +302,7 @@ unload = function(keepTrash)
         rememberChest(name)
         if placeChest(side) then
             dump(side)
+            takeFuel(name, fuelTarget or REFUEL_TARGET)
             turtle.select(CHEST_SLOT)
             side.dig()
             if not hasChest() then slots.arrange() end
@@ -255,6 +348,7 @@ local function canAfford(extra)
     if unlimited() then return true end
     local needed = homeCost() + extra
     if turtle.getFuelLevel() < needed then refuel(needed + MIN_FUEL) end
+    if turtle.getFuelLevel() < needed then tryFetchFuel(needed + MIN_FUEL) end
     return turtle.getFuelLevel() >= needed
 end
 
@@ -614,6 +708,7 @@ end
 local function hasFuelFor(moves)
     if unlimited() then return true end
     refuel(moves + MIN_FUEL)
+    if turtle.getFuelLevel() < moves then tryFetchFuel(moves + MIN_FUEL) end
     return turtle.getFuelLevel() >= moves
 end
 

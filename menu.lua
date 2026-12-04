@@ -251,6 +251,7 @@ local settingsItems = {
     toggleItem("Drop trash", "dropTrash"),
     toggleItem("Vein mining", "veinMine"),
     toggleItem("Geo scanner", "geoScan"),
+    toggleItem("Fuel from chest", "fuelFromChest"),
     { label = function() return "Reset to defaults" end, run = config.reset },
 }
 

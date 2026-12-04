@@ -19,6 +19,7 @@ config.defaults = {
     scanRadius = 8,
     scanInterval = 8,
     scanBudget = 96,
+    fuelFromChest = true,
 }
 
 config.chestItem = "enderstorage:ender_chest"
@@ -42,6 +43,15 @@ config.trash = {
 
 config.extraOres = {
     ["minecraft:ancient_debris"] = true,
+}
+
+config.fuelItems = {
+    ["minecraft:coal"] = true,
+    ["minecraft:charcoal"] = true,
+    ["minecraft:coal_block"] = true,
+    ["minecraft:blaze_rod"] = true,
+    ["minecraft:dried_kelp_block"] = true,
+    ["minecraft:lava_bucket"] = true,
 }
 
 config.preferredFuel = {
