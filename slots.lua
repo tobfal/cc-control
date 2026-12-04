@@ -10,6 +10,10 @@ function slots.isModem(item)
     return item ~= nil and item.name:find("wireless_modem") ~= nil
 end
 
+function slots.isScanner(item)
+    return item ~= nil and item.name == config.scannerItem
+end
+
 local function matches(slot, test)
     return test(turtle.getItemDetail(slot))
 end
@@ -88,6 +92,7 @@ function slots.check()
     add("Chunk controller", equippedMatches("chunk"), false)
     add("Ender chest", slots.isChest(turtle.getItemDetail(config.get("chestSlot"))), false)
     add("Modem", slots.isModem(turtle.getItemDetail(config.get("modemSlot"))), false)
+    add("Geo scanner", slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))), false)
 
     local fuel = turtle.getFuelLevel()
     if fuel == "unlimited" then
@@ -114,8 +119,10 @@ function slots.arrange()
     local modemSlot = config.get("modemSlot")
     local chestOk = moveInto(chestSlot, slots.isChest, {})
     local modemOk = moveInto(modemSlot, slots.isModem, { [chestSlot] = chestOk })
+    local scannerSlot = config.get("scannerSlot")
+    local scannerOk = moveInto(scannerSlot, slots.isScanner, { [chestSlot] = chestOk, [modemSlot] = modemOk })
     turtle.select(previous)
-    return chestOk, modemOk
+    return chestOk, modemOk, scannerOk
 end
 
 return slots

@@ -14,9 +14,15 @@ config.defaults = {
     dropTrash = true,
     veinMine = true,
     veinLimit = 32,
+    geoScan = true,
+    scannerSlot = 14,
+    scanRadius = 8,
+    scanInterval = 8,
+    scanBudget = 96,
 }
 
 config.chestItem = "enderstorage:ender_chest"
+config.scannerItem = "advancedperipherals:geo_scanner"
 config.protocol = "stripminer"
 
 config.trash = {
@@ -55,6 +61,7 @@ config.files = {
     "comms.lua",
     "slots.lua",
     "nav.lua",
+    "tools.lua",
 }
 
 local PREFIX = "strip."

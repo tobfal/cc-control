@@ -1,4 +1,5 @@
 local config = dofile("/config.lua")
+local tools = dofile("/tools.lua")
 
 local comms = {}
 
@@ -8,60 +9,14 @@ local KNOWN = { status = true, pause = true, resume = true, home = true, unload 
 
 local side
 
-local function isModem(item)
-    return item ~= nil and item.name:find("wireless_modem") ~= nil
-end
-
-local function isPickaxe(item)
-    return item ~= nil and item.name:find("pickaxe") ~= nil
-end
-
-local function detectPickaxeSide()
-    if turtle.getEquippedLeft and turtle.getEquippedRight then
-        if isPickaxe(turtle.getEquippedLeft()) then return "left" end
-        if isPickaxe(turtle.getEquippedRight()) then return "right" end
-    end
-    return config.get("pickaxeSide")
-end
-
-local function sideHasModem(name)
-    if turtle.getEquippedLeft and turtle.getEquippedRight then
-        if name == "left" then return isModem(turtle.getEquippedLeft()) end
-        return isModem(turtle.getEquippedRight())
-    end
-    return peripheral.hasType(name, "modem")
-end
-
 function comms.restoreTool()
-    local pickaxeSlot
-    for slot = 1, 16 do
-        if isPickaxe(turtle.getItemDetail(slot)) then
-            pickaxeSlot = slot
-            break
-        end
-    end
-    if not pickaxeSlot then return false end
-    for _, name in ipairs({ "left", "right" }) do
-        if sideHasModem(name) then
-            local previous = turtle.getSelectedSlot()
-            turtle.select(pickaxeSlot)
-            local ok
-            if name == "left" then
-                ok = turtle.equipLeft()
-            else
-                ok = turtle.equipRight()
-            end
-            turtle.select(previous)
-            return ok
-        end
-    end
-    return false
+    return tools.restore()
 end
 
 function comms.init()
     side = nil
-    if isModem(turtle.getItemDetail(MODEM_SLOT)) then
-        side = detectPickaxeSide()
+    if tools.isModem(turtle.getItemDetail(MODEM_SLOT)) then
+        side = tools.pickaxeSide()
     end
     return side ~= nil
 end
@@ -71,16 +26,7 @@ function comms.enabled()
 end
 
 local function swap()
-    local previous = turtle.getSelectedSlot()
-    turtle.select(MODEM_SLOT)
-    local ok
-    if side == "left" then
-        ok = turtle.equipLeft()
-    else
-        ok = turtle.equipRight()
-    end
-    turtle.select(previous)
-    return ok
+    return tools.swap(side, MODEM_SLOT)
 end
 
 local function open()

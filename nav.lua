@@ -123,6 +123,15 @@ function nav.veinDepth() return #state.vein end
 function nav.lastVein() return state.vein[#state.vein] end
 function nav.ambiguous() return state.candidates ~= nil end
 
+function nav.visitedCells()
+    local cells = {}
+    for _, k in ipairs(state.visited) do
+        local x, y, z = k:match("^(-?%d+),(-?%d+),(-?%d+)$")
+        if x then cells[#cells + 1] = { x = tonumber(x), y = tonumber(y), z = tonumber(z) } end
+    end
+    return cells
+end
+
 local function isVisited(x, y, z)
     local k = key(x, y, z)
     for _, v in ipairs(state.visited) do
@@ -138,6 +147,19 @@ function nav.observeFront(solid)
         if not isVisited(state.x + DX[facing], state.y, state.z + DZ[facing]) then
             keep[#keep + 1] = facing
         end
+    end
+    if #keep == 0 then return false end
+    state.facing = keep[1]
+    state.candidates = #keep > 1 and keep or nil
+    save()
+    return true
+end
+
+function nav.filterFacing(keepFn)
+    if not state.candidates then return true end
+    local keep = {}
+    for _, facing in ipairs(state.candidates) do
+        if keepFn(facing, state.facing) then keep[#keep + 1] = facing end
     end
     if #keep == 0 then return false end
     state.facing = keep[1]

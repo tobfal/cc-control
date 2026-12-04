@@ -2,6 +2,7 @@ local config = dofile("/config.lua")
 local comms = dofile("/comms.lua")
 local slots = dofile("/slots.lua")
 local nav = dofile("/nav.lua")
+local tools = dofile("/tools.lua")
 local args = { ... }
 local mode = args[1]
 
@@ -17,6 +18,11 @@ local DROP_TRASH = config.get("dropTrash")
 local VEIN = config.get("veinMine")
 local VEIN_LIMIT = config.get("veinLimit")
 local VEIN_RESERVE = VEIN and 4 * VEIN_LIMIT or 0
+local SCANNER_SLOT = config.get("scannerSlot")
+local SCAN_RADIUS = config.get("scanRadius")
+local SCAN_INTERVAL = config.get("scanInterval")
+local SCAN_BUDGET = config.get("scanBudget")
+local hasScanner = config.get("geoScan") and slots.isScanner(turtle.getItemDetail(SCANNER_SLOT))
 
 local branches, branchLength, spacing
 
@@ -24,7 +30,7 @@ local hasComms = comms.init()
 
 local SLOTS = {}
 for slot = 1, 16 do
-    if slot ~= CHEST_SLOT and not (hasComms and slot == MODEM_SLOT) then
+    if slot ~= CHEST_SLOT and not (hasComms and slot == MODEM_SLOT) and not (hasScanner and slot == SCANNER_SLOT) then
         SLOTS[#SLOTS + 1] = slot
     end
 end
@@ -295,6 +301,177 @@ local function vein()
     nav.face(start)
 end
 
+local WORLD = { [0] = { 0, -1 }, [1] = { 1, 0 }, [2] = { 0, 1 }, [3] = { -1, 0 } }
+local stepsSinceScan = 0
+local lastScanOk = false
+
+local function navToWorld(rot, dx, dz)
+    local forward, right = WORLD[rot], WORLD[(rot + 1) % 4]
+    return dx * right[1] + dz * forward[1], dx * right[2] + dz * forward[2]
+end
+
+local function worldToNav(rot, wx, wz)
+    local forward, right = WORLD[rot], WORLD[(rot + 1) % 4]
+    return wx * right[1] + wz * right[2], wx * forward[1] + wz * forward[2]
+end
+
+local function tagged(tags, tag)
+    if type(tags) ~= "table" then return false end
+    if tags[tag] then return true end
+    for _, value in ipairs(tags) do
+        if value == tag then return true end
+    end
+    return false
+end
+
+local function isOreEntry(entry)
+    local name = entry.name
+    if type(name) ~= "string" then return false end
+    if config.extraOres[name] or tagged(entry.tags, "c:ores") or tagged(entry.tags, "forge:ores") then return true end
+    return name:find("_ore$") ~= nil
+end
+
+local function scanOnce()
+    local side = tools.pickaxeSide()
+    if not tools.swap(side, SCANNER_SLOT) then return nil end
+    local blocks
+    if peripheral.hasType(side, "geoScanner") then
+        local scanner = peripheral.wrap(side)
+        local cost = scanner.cost and scanner.cost(SCAN_RADIUS) or 0
+        if canAfford(cost + 4) then
+            for _ = 1, 20 do
+                local result = scanner.scan(SCAN_RADIUS)
+                if type(result) == "table" then
+                    blocks = result
+                    break
+                end
+                sleep(0.5)
+            end
+        end
+    end
+    if not tools.swap(side, SCANNER_SLOT) then error("Could not re-equip the pickaxe.") end
+    return blocks
+end
+
+local function physicalWorldDir(blocks)
+    for _, block in ipairs(blocks) do
+        local f, r, x, z = block.f, block.r, block.x, block.z
+        if type(f) == "number" and type(r) == "number" and type(x) == "number" and type(z) == "number" and (x ~= 0 or z ~= 0) then
+            for dir = 0, 3 do
+                local forward, right = WORLD[dir], WORLD[(dir + 1) % 4]
+                if x == f * forward[1] + r * right[1] and z == f * forward[2] + r * right[2] then return dir end
+            end
+            return nil
+        end
+    end
+    return nil
+end
+
+local function calibrate(blocks)
+    local physical = physicalWorldDir(blocks)
+    if physical and not nav.ambiguous() then return (physical - nav.facing()) % 4 end
+    local solid = {}
+    for _, block in ipairs(blocks) do
+        if type(block.name) == "string" and not block.name:find("air") then
+            solid[block.x .. "," .. block.y .. "," .. block.z] = true
+        end
+    end
+    local x0, y0, z0 = nav.x(), nav.y(), nav.z()
+    local cells = nav.visitedCells()
+    local scores = {}
+    for rot = 0, 3 do
+        local bad, checked = 0, 0
+        for _, cell in ipairs(cells) do
+            local dx, dy, dz = cell.x - x0, cell.y - y0, cell.z - z0
+            local near = math.abs(dx) <= SCAN_RADIUS and math.abs(dy) <= SCAN_RADIUS and math.abs(dz) <= SCAN_RADIUS
+            if near and (dx ~= 0 or dz ~= 0) then
+                local wx, wz = navToWorld(rot, dx, dz)
+                checked = checked + 1
+                if solid[wx .. "," .. dy .. "," .. wz] then bad = bad + 1 end
+            end
+        end
+        if checked < 3 then return nil end
+        scores[rot] = bad
+    end
+    local best
+    for rot = 0, 3 do
+        if best == nil or scores[rot] < scores[best] then best = rot end
+    end
+    for rot = 0, 3 do
+        if rot ~= best and scores[rot] < scores[best] + 3 then return nil end
+    end
+    if scores[best] > 1 then return nil end
+    return best
+end
+
+local function inTunnelPlan(x, y, z)
+    if y < -1 or y > 1 then return false end
+    if branches ~= 0 and z > branches * spacing then return false end
+    if x == 0 and z >= 0 then return true end
+    return z > 0 and z % spacing == 0 and math.abs(x) <= branchLength
+end
+
+local function travelTo(tx, ty, tz)
+    while nav.y() ~= ty do
+        if not canAfford(4) or not stepVertical(nav.y() < ty and "up" or "down", "push", false) then return false end
+    end
+    while nav.x() ~= tx do
+        nav.face(nav.x() < tx and 1 or 3)
+        if not canAfford(4) or not stepForward("push", false) then return false end
+    end
+    while nav.z() ~= tz do
+        nav.face(nav.z() < tz and 0 or 2)
+        if not canAfford(4) or not stepForward("push", false) then return false end
+    end
+    return true
+end
+
+local function geoScan()
+    local job = nav.job()
+    local blocks = scanOnce()
+    lastScanOk = blocks ~= nil
+    if not blocks then return end
+    if not job.worldRot then
+        job.worldRot = calibrate(blocks)
+        nav.save()
+        if not job.worldRot then
+            lastScanOk = false
+            return
+        end
+        print("Geo scanner calibrated.")
+    end
+
+    local x0, y0, z0 = nav.x(), nav.y(), nav.z()
+    local targets = {}
+    for _, block in ipairs(blocks) do
+        if isOreEntry(block) and (block.x ~= 0 or block.y ~= 0 or block.z ~= 0) then
+            local dx, dz = worldToNav(job.worldRot, block.x, block.z)
+            local tx, ty, tz = x0 + dx, y0 + block.y, z0 + dz
+            if not inTunnelPlan(tx, ty, tz) then
+                targets[#targets + 1] = { x = tx, y = ty, z = tz }
+            end
+        end
+    end
+    if #targets == 0 then return end
+
+    local facing = nav.facing()
+    while #targets > 0 and not abort do
+        local bestIndex, bestDistance
+        for i, target in ipairs(targets) do
+            local distance = math.abs(target.x - nav.x()) + math.abs(target.y - nav.y()) + math.abs(target.z - nav.z())
+            if not bestDistance or distance < bestDistance then
+                bestIndex, bestDistance = i, distance
+            end
+        end
+        local target = table.remove(targets, bestIndex)
+        if nav.veinDepth() + bestDistance > SCAN_BUDGET then break end
+        if not canAfford(2 * bestDistance + 4) then break end
+        if not travelTo(target.x, target.y, target.z) then break end
+    end
+    undoVein()
+    nav.face(facing)
+end
+
 local function status(override)
     local job = nav.job()
     return {
@@ -311,6 +488,7 @@ local function status(override)
         fuel = turtle.getFuelLevel(),
         freeSlots = freeSlots(),
         chest = hasChest(),
+        scanner = hasScanner and true or false,
     }
 end
 
@@ -360,9 +538,10 @@ local function mineStep()
     end
     ensureSpace(4)
     stepForward(nil, true)
+    local scanning = hasScanner and lastScanOk and nav.job().worldRot ~= nil
     for _, dir in ipairs({ "up", "down" }) do
         local side = SIDES[dir]
-        local ore = VEIN and isOre(side.inspect())
+        local ore = VEIN and not scanning and isOre(side.inspect())
         clear(side)
         if ore then
             veinBudget = VEIN_LIMIT
@@ -372,9 +551,16 @@ local function mineStep()
             end
         end
     end
-    if VEIN then
+    if VEIN and not scanning then
         veinBudget = VEIN_LIMIT
         vein()
+    end
+    if hasScanner then
+        stepsSinceScan = stepsSinceScan + 1
+        if stepsSinceScan >= SCAN_INTERVAL then
+            stepsSinceScan = 0
+            geoScan()
+        end
     end
     stepsSinceCheckIn = stepsSinceCheckIn + 1
     if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
@@ -497,10 +683,49 @@ local function recoverChest()
     nav.save()
 end
 
+local NAV_DX = { [0] = 0, [1] = 1, [2] = 0, [3] = -1 }
+local NAV_DZ = { [0] = 1, [1] = 0, [2] = -1, [3] = 0 }
+
+local function scannedNames()
+    local rot = nav.job().worldRot
+    if not hasScanner or rot == nil then return nil end
+    local blocks = scanOnce()
+    if not blocks then return nil end
+    local physical = physicalWorldDir(blocks)
+    if physical then
+        local actual = (physical - rot) % 4
+        if nav.filterFacing(function(facing) return facing == actual end) then return nil end
+    end
+    local names = {}
+    for _, block in ipairs(blocks) do
+        if type(block.name) == "string" and not block.name:find("air") then
+            names[block.x .. "," .. block.y .. "," .. block.z] = block.name
+        end
+    end
+    local x0, y0, z0 = nav.x(), nav.y(), nav.z()
+    return function(facing)
+        local dx = nav.x() - x0 + NAV_DX[facing]
+        local dz = nav.z() - z0 + NAV_DZ[facing]
+        local wx, wz = navToWorld(rot, dx, dz)
+        return names[wx .. "," .. (nav.y() - y0) .. "," .. wz] or "air"
+    end
+end
+
+local function frontName()
+    local ok, data = turtle.inspect()
+    if not ok or type(data) ~= "table" or type(data.name) ~= "string" or data.name:find("air") then return "air" end
+    return data.name
+end
+
 local function resolveFacing()
+    local predicted = nav.ambiguous() and scannedNames() or nil
     while true do
         for _ = 1, 4 do
             if not nav.ambiguous() then return true end
+            if predicted then
+                local observed = frontName()
+                if not nav.filterFacing(function(facing) return predicted(facing) == observed end) then return false end
+            end
             if not nav.observeFront(turtle.detect()) then return false end
             if not nav.ambiguous() then return true end
             nav.turnRight()
@@ -550,6 +775,7 @@ else
 end
 
 if not hasChest() then print("Warning: no ender chest found.") end
+if hasScanner then print("Geo scanner found, scanning for ores.") end
 if hasComms then
     print("Modem found, remote control enabled.")
 else

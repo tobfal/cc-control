@@ -161,12 +161,17 @@ local function draw(title, items, selected, hint)
 
     local chestSlot = config.get("chestSlot")
     local modemSlot = config.get("modemSlot")
-    local chest = slots.isChest(turtle.getItemDetail(chestSlot)) and "ok" or "missing"
-    local modem = slots.isModem(turtle.getItemDetail(modemSlot)) and "ok" or "missing"
-    writeAt(2, 2, ("Chest: %s  Modem: %s"):format(chest, modem), colors.white, colors.black)
+    local function mark(ok) return ok and "ok" or "--" end
+    local chest = mark(slots.isChest(turtle.getItemDetail(chestSlot)))
+    local modem = mark(slots.isModem(turtle.getItemDetail(modemSlot)))
+    local scanner = mark(slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))))
+    writeAt(2, 2, ("Chest %s  Modem %s  Scanner %s"):format(chest, modem, scanner), colors.white, colors.black)
 
-    for i, item in ipairs(items) do
-        local y = 3 + i
+    local rows = h - 4
+    local offset = math.max(0, math.min(selected - rows, #items - rows))
+    for i = offset + 1, math.min(#items, offset + rows) do
+        local item = items[i]
+        local y = 3 + i - offset
         if i == selected then
             fillLine(y, accentBg)
             writeAt(2, y, "> " .. item.label(), accentFg, accentBg)
@@ -245,6 +250,7 @@ local settingsItems = {
     numberItem("Check-in every", "commInterval", 1, 1),
     toggleItem("Drop trash", "dropTrash"),
     toggleItem("Vein mining", "veinMine"),
+    toggleItem("Geo scanner", "geoScan"),
     { label = function() return "Reset to defaults" end, run = config.reset },
 }
 

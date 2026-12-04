@@ -4,7 +4,7 @@ Strip mining program for ComputerCraft mining turtles with an arrow-key menu, au
 
 ## Install
 
-Put an EnderStorage ender chest, optionally a wireless or ender modem, and some fuel anywhere in the turtle's inventory. The turtle moves the chest to slot 16 and the modem to slot 15 by itself. Then run:
+Put an EnderStorage ender chest, optionally a wireless or ender modem and an Advanced Peripherals geo scanner, and some fuel anywhere in the turtle's inventory. The turtle moves the chest to slot 16, the modem to slot 15 and the geo scanner to slot 14 by itself. Then run:
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua
@@ -19,7 +19,8 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `strip.lua` the strip miner (`strip [branches] [length]` or `strip unload`)
 - `update.lua` downloads changed files from this repository
 - `comms.lua` remote status and commands over rednet
-- `slots.lua` moves the ender chest and modem into their slots and checks equipment
+- `slots.lua` moves the ender chest, modem and geo scanner into their slots and checks equipment
+- `tools.lua` swaps the pickaxe for the modem or geo scanner and back
 - `nav.lua` tracks position and facing and saves them for resuming
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
@@ -34,6 +35,7 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 
 - **Trash:** cobblestone, stone, deepslate, dirt, gravel, tuff, andesite, diorite, granite, calcite and netherrack are dropped in the tunnel before unloading, so the ender chest only receives useful items. The list is `config.trash`, and it can be switched off with "Drop trash" in the settings.
 - **Ore veins:** at every step the turtle checks the walls left and right at its own height and the blocks it digs above and below. When it finds an ore (`c:ores` or `forge:ores` tag, a name ending in `_ore`, or `config.extraOres`) it follows the whole vein and comes back to the tunnel. `veinLimit` caps the blocks per vein. Switch it off with "Vein mining" in the settings.
+- **Geo scanner:** with an Advanced Peripherals geo scanner in the inventory (and "Geo scanner" on in the settings), the turtle swaps it in for the pickaxe every `scanInterval` steps (default 8) and scans a radius of `scanRadius` (default 8). On the first scan it works out how its own directions map to the world by comparing the scan with the tunnel it has already dug. It then digs to every ore in range (nearest first, at most `scanBudget` moves away from the tunnel) and returns. While the scanner works, the per-step wall check is skipped, which makes the tunnel itself much faster, but digging to the ores costs a lot of extra moves and fuel. A wider "Spacing" makes sense with the scanner, since it sees 8 blocks to each side.
 - **Resume:** position, facing and progress are saved before and after every move and turn in `/.miner_state`. After a server restart or a chunk reload the turtle finds the saved run on boot and resumes after a 10 second countdown (press any key to go to the menu instead, where "Resume saved run" is available). An interrupted move is recovered from the fuel level. After an interrupted turn the turtle works out its facing by comparing the walls around it with the cells it has already visited, and stops instead of guessing if that is not possible. An ender chest that was placed during the interruption is picked up again, a modem that was equipped is swapped back for the pickaxe, and a vein that was being mined is backed out before mining continues.
 - A run stopped by an error or Ctrl+T is not resumed automatically, only through "Resume saved run" in the menu, in case the turtle was moved in the meantime.
 - With unlimited fuel an interrupted move cannot be detected, so such a run is not resumed.
