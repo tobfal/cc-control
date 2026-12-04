@@ -1,0 +1,40 @@
+local config = {}
+
+config.defaults = {
+    branches = 10,
+    length = 8,
+    spacing = 3,
+    minFuel = 200,
+    refuelTarget = 1000,
+    chestSlot = 16,
+}
+
+config.repo = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
+
+config.files = {
+    "startup.lua",
+    "config.lua",
+    "update.lua",
+    "menu.lua",
+    "strip.lua",
+}
+
+local PREFIX = "strip."
+
+function config.get(key)
+    return settings.get(PREFIX .. key, config.defaults[key])
+end
+
+function config.set(key, value)
+    settings.set(PREFIX .. key, value)
+    settings.save()
+end
+
+function config.reset()
+    for key in pairs(config.defaults) do
+        settings.unset(PREFIX .. key)
+    end
+    settings.save()
+end
+
+return config
