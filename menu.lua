@@ -1,6 +1,8 @@
 local config = dofile("/config.lua")
 local slots = dofile("/slots.lua")
 local nav = dofile("/nav.lua")
+local idle = dofile("/idle.lua")
+local pos = dofile("/pos.lua")
 
 local w, h = term.getSize()
 local isColor = term.isColor()
@@ -151,6 +153,26 @@ local function rename()
     end
 end
 
+local function setPosition()
+    print("Current: " .. pos.text())
+    print("Stand next to the turtle, press F3.")
+    write("X: ")
+    local x = tonumber(read())
+    write("Y: ")
+    local y = tonumber(read())
+    write("Z: ")
+    local z = tonumber(read())
+    write("Facing (n/e/s/w): ")
+    local facing = pos.parseFacing(read())
+    if not (x and y and z and facing) then
+        print("Invalid input, nothing changed.")
+    else
+        pos.set({ x = math.floor(x), y = math.floor(y), z = math.floor(z), facing = facing })
+        print("Position set to " .. pos.text())
+    end
+    sleep(1.5)
+end
+
 local function draw(title, items, selected, hint)
     resetScreen()
     fillLine(1, accentBg)
@@ -163,7 +185,7 @@ local function draw(title, items, selected, hint)
     local modemSlot = config.get("modemSlot")
     local function mark(ok) return ok and "ok" or "--" end
     local chest = mark(slots.isChest(turtle.getItemDetail(chestSlot)))
-    local modem = mark(slots.isModem(turtle.getItemDetail(modemSlot)))
+    local modem = idle.active() and "on" or mark(slots.isModem(turtle.getItemDetail(modemSlot)))
     local scanner = mark(slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))))
     writeAt(2, 2, ("Chest %s  Modem %s  Scanner %s"):format(chest, modem, scanner), colors.white, colors.black)
 
@@ -199,9 +221,11 @@ local function runMenu(title, allItems, hint, canGoBack)
         local items = visibleItems(allItems)
         if selected > #items then selected = #items end
         draw(title, items, selected, hint)
-        local event, key = os.pullEvent()
-        if event == "turtle_inventory" then
-            slots.arrange()
+        local event, key, message, protocol = os.pullEvent()
+        if event == "rednet_message" then
+            idle.handle(key, message, protocol)
+        elseif event == "turtle_inventory" then
+            if not idle.active() then slots.arrange() end
         elseif event == "key" then
             local item = items[selected]
             if key == keys.up then
@@ -216,7 +240,10 @@ local function runMenu(title, allItems, hint, canGoBack)
                 if item.back then return end
                 if item.run then
                     resetScreen()
+                    local wasActive = idle.active()
+                    if not item.keepRemote then idle.close() end
                     item.run()
+                    if wasActive and not idle.active() then idle.open() end
                 end
             end
         end
@@ -292,6 +319,7 @@ local mainItems = {
     { label = function() return "Check items" end, run = checkItems },
     {
         label = function() return "Settings" end,
+        keepRemote = true,
         run = function() runMenu("Settings", settingsItems, "<> change  Bksp back", true) end,
     },
     { label = function() return "Refuel from inventory" end, run = refuelAll },
@@ -307,6 +335,10 @@ local mainItems = {
         run = rename,
     },
     {
+        label = function() return "Pos: " .. pos.text() end,
+        run = setPosition,
+    },
+    {
         label = function() return "Diagnostics" end,
         run = function()
             shell.run("/diag")
@@ -318,5 +350,7 @@ local mainItems = {
 }
 
 slots.arrange()
+if config.get("remoteIdle") then idle.open() end
 runMenu(function() return os.getComputerLabel() or "Strip Miner" end, mainItems, "Arrows select  Enter ok", false)
+idle.close()
 resetScreen()

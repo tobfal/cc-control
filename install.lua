@@ -12,11 +12,21 @@ local function download(path)
     print("Installed " .. path)
 end
 
+local args = { ... }
+
 download("config.lua")
 local config = dofile("/config.lua")
 
-for _, path in ipairs(config.files) do
-    if path ~= "config.lua" then download(path) end
+if args[1] == "remote" then
+    download("remote.lua")
+    local file = fs.open("/startup.lua", "w")
+    file.write('shell.run("/remote")\n')
+    file.close()
+    print("Remote installed.")
+else
+    for _, path in ipairs(config.files) do
+        if path ~= "config.lua" then download(path) end
+    end
 end
 
 print("Done, rebooting...")

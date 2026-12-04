@@ -4,6 +4,7 @@ local slots = dofile("/slots.lua")
 local nav = dofile("/nav.lua")
 local tools = dofile("/tools.lua")
 local log = dofile("/log.lua")
+local pos = dofile("/pos.lua")
 local args = { ... }
 local mode = args[1]
 
@@ -58,6 +59,9 @@ local unloading = false
 local unload
 local abort = false
 local stepsSinceCheckIn = 0
+local checkIn
+local stopRequested = false
+local updateRequested = false
 local veinBudget = 0
 
 local function unlimited()
@@ -324,7 +328,11 @@ local function step(side, move, record, mustSucceed)
     ensureFuel()
     for _ = 1, 30 do
         clear(side)
-        if move(record) then return true end
+        if move(record) then
+            stepsSinceCheckIn = stepsSinceCheckIn + 1
+            if checkIn and not unloading and stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
+            return true
+        end
         if turtle.getFuelLevel() == 0 then ensureFuel() end
         side.attack()
         sleep(0.2)
@@ -703,15 +711,22 @@ local function status(override)
         freeSlots = freeSlots(),
         chest = hasChest(),
         scanner = hasScanner and true or false,
+        world = pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing()),
         version = config.version,
     }
 end
 
-local function checkIn()
+checkIn = function()
     stepsSinceCheckIn = 0
     if not hasComms then return end
     for _, command in ipairs(comms.checkIn(status)) do
-        if command == "home" then
+        if command == "stop" or command == "update" then
+            abort = true
+            stopRequested = true
+            if command == "update" then updateRequested = true end
+            print("Received " .. command .. " command.")
+            log.write("remote %s at %d,%d,%d", command, nav.x(), nav.y(), nav.z())
+        elseif command == "home" then
             abort = true
             nav.job().phase = "returning"
             nav.save()
@@ -778,8 +793,6 @@ local function mineStep()
             geoScan()
         end
     end
-    stepsSinceCheckIn = stepsSinceCheckIn + 1
-    if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
 end
 
 local function lineWallCheck()
@@ -821,8 +834,6 @@ local function lineStep()
     else
         lineWallCheck()
     end
-    stepsSinceCheckIn = stepsSinceCheckIn + 1
-    if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
 end
 
 local function goToY(target)
@@ -1071,6 +1082,7 @@ else
         length = branchLength,
         spacing = spacing,
         mode = (hasScanner and config.get("pattern") == "line") and "line" or "branch",
+        startPos = pos.get(),
         lineLength = config.get("geoLength"),
     })
 end
@@ -1115,6 +1127,14 @@ local function run()
         end
         if hasScanner and (mode ~= "resume" or job.mode == "line") then geoScan() end
         if job.mode == "line" then mineLine() else mine() end
+        if stopRequested then
+            if job.startPos then pos.set(pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing())) end
+            job.halted = not updateRequested or nil
+            nav.save()
+            log.write("stopped by remote at %d,%d,%d", nav.x(), nav.y(), nav.z())
+            if not updateRequested then print("Stopped. Use resume or home to continue.") end
+            return
+        end
         job.phase = "returning"
         nav.save()
     end
@@ -1123,12 +1143,19 @@ local function run()
     job.phase = "done"
     nav.save()
     checkIn()
+    if job.startPos then pos.set(job.startPos) end
     nav.clear()
     log.write("done")
     print("Done.")
 end
 
 local ok, err = pcall(run)
+if ok and updateRequested then
+    print("Updating, the run continues after the reboot.")
+    pcall(dofile, "/update.lua")
+    sleep(1)
+    os.reboot()
+end
 if not ok then
     log.write("stopped with error: %s", tostring(err))
     if nav.active() then

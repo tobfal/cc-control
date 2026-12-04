@@ -27,6 +27,9 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `config.lua` defaults and file list
 - `install.lua` first-time installer
 - `log.lua` writes events to `/miner.log` (rotated to `/miner.log.old`)
+- `idle.lua` answers remote commands while the turtle is idle in its menu
+- `pos.lua` keeps track of the turtle's world position and facing
+- `remote.lua` the remote control for a pocket computer or computer (not installed on turtles)
 - `diag.lua` tests the geo scanner and equipment and writes `/diag.log` ("Diagnostics" in the menu)
 
 ## Name
@@ -48,34 +51,40 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 
 ## Remote control
 
-If the turtle has a wireless modem, the turtle swaps its pickaxe for the modem every few steps (setting "Check-in every") and after each branch. The chunk controller stays equipped. During a check-in it broadcasts its status and listens for commands for `listenTime` seconds, then equips the pickaxe again. Commands sent outside a check-in are missed, so a remote should resend until it gets an ack.
+Install the remote on a pocket computer or computer with a wireless or ender modem:
 
-All messages use the rednet protocol `stripminer`.
-
-Status (broadcast by the turtle):
-
-```lua
-{ type = "status", id = 7, label = "Miner1", phase = "mining", branch = 3, branches = 10,
-  x = -4, y = 0, z = 9, position = 9, fuel = 812, freeSlots = 11, chest = true }
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 remote
 ```
 
-`phase` is `mining`, `paused`, `waiting` (endless mode, out of fuel), `returning` or `done`. `x`, `y`, `z` are relative to the start: `z` along the main tunnel, `x` positive to the right, `y` up.
+It lists every turtle in range with name, phase, fuel and position. Pick one with the arrow keys to start, stop, send home, resume, pause, unload, refuel, move it (up/down/forward/back/turn with a count), set its position, send it to a Y level, change settings, rename it, discard a saved run, update or reboot it. R refreshes the list, U updates the remote itself, Q quits.
 
-Command (sent to the turtle):
+While a turtle is idle in its menu it keeps the modem equipped instead of the pickaxe (the chunk controller stays) and answers right away. While mining it only listens during its check-ins every `commInterval` moves, so the remote resends a command until the turtle confirms it. `stop` leaves the turtle where it is with the run saved, `home` brings it back, `update` stops, updates, reboots and then continues the run on its own.
 
-```lua
-{ type = "command", command = "home", target = 7 }
-```
+### Position
 
-`target` is the turtle's computer ID or label; leave it out to address all turtles. The turtle answers every command addressed to it with `{ type = "ack", id = 7, command = "home", ok = true }`.
+Give the turtle its coordinates and facing once ("Pos" in the menu or "Set position" on the remote, values from F3). From then on it updates them with every move and turn, also while mining, and reports them in its status. "Go to Y" uses them.
 
-| Command | Effect |
-| --- | --- |
-| `status` | Sends the current status to the sender |
-| `pause` | Stays at its position with the modem equipped and keeps broadcasting status every 10 seconds |
-| `resume` | Continues mining after `pause` |
-| `home` | Stops mining, returns to the start and unloads |
-| `unload` | Unloads into the ender chest right away |
+### Protocol
+
+All messages use the rednet protocol `stripminer`. Commands are `{ type = "command", command = "...", target = id or label, seq = number }`; `seq` stops a resent command from running twice. Every command gets `{ type = "ack", command = ..., ok = known }`, idle turtles also send `{ type = "result", command = ..., ok = ..., message = ... }`. Status messages contain `phase` (`idle`, `mining`, `paused`, `waiting`, `returning`, `done`), `fuel`, `world` (`x`, `y`, `z`, `facing` 0 = north), `version` and more.
+
+| Command | Idle | Mining | Extra fields |
+| --- | --- | --- | --- |
+| `status` | yes | yes | |
+| `start` | yes | | `force` to replace a saved run |
+| `stop` | | yes | |
+| `home` | yes (saved run) | yes | |
+| `resume` | yes (saved run) | yes (after pause) | |
+| `pause` | | yes | |
+| `unload` | yes | yes | |
+| `update` | yes | yes | |
+| `refuel`, `reboot`, `discard` | yes | | |
+| `move` | yes | | `dir` (up, down, forward, back, left, right), `count` |
+| `setpos` | yes | | `x`, `y`, `z`, `facing` |
+| `gotoy` | yes | | `value` |
+| `set` | yes | | `key`, `value` |
+| `name` | yes | | `value` |
 
 ## Logs and diagnostics
 

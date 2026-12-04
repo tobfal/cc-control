@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.3.1"
+config.version = "1.4.0"
 
 config.defaults = {
     branches = 10,
@@ -23,6 +23,7 @@ config.defaults = {
     scanBudget = 512,
     geoLength = 256,
     pattern = "line",
+    remoteIdle = true,
     fuelFromChest = true,
 }
 
@@ -78,6 +79,13 @@ config.files = {
     "tools.lua",
     "log.lua",
     "diag.lua",
+    "idle.lua",
+    "pos.lua",
+}
+
+config.remoteFiles = {
+    "config.lua",
+    "remote.lua",
 }
 
 local PREFIX = "strip."

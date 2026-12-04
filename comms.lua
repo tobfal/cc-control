@@ -5,9 +5,10 @@ local comms = {}
 
 local PROTOCOL = config.protocol
 local MODEM_SLOT = config.get("modemSlot")
-local KNOWN = { status = true, pause = true, resume = true, home = true, unload = true }
+local KNOWN = { status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true }
 
 local side
+local seen = {}
 
 function comms.restoreTool()
     return tools.restore()
@@ -65,7 +66,15 @@ function comms.checkIn(getStatus)
         local timeout = paused and 10 or deadline - os.clock()
         if timeout <= 0 then break end
         local id, message = rednet.receive(PROTOCOL, timeout)
-        if id and forMe(message) then
+        local duplicate = false
+        if id and forMe(message) and message.seq then
+            local key = id .. ":" .. tostring(message.seq)
+            duplicate = seen[key] == true
+            seen[key] = true
+        end
+        if id and forMe(message) and duplicate then
+            rednet.send(id, { type = "ack", id = os.getComputerID(), command = message.command, ok = KNOWN[message.command] == true }, PROTOCOL)
+        elseif id and forMe(message) then
             local command = message.command
             rednet.send(id, { type = "ack", id = os.getComputerID(), command = command, ok = KNOWN[command] == true }, PROTOCOL)
             if command == "status" then
@@ -76,7 +85,7 @@ function comms.checkIn(getStatus)
             elseif command == "resume" then
                 paused = false
                 deadline = os.clock()
-            elseif command == "home" or command == "unload" then
+            elseif command == "home" or command == "unload" or command == "stop" or command == "update" then
                 commands[#commands + 1] = command
                 paused = false
             end
