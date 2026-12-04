@@ -67,6 +67,8 @@ local abort = false
 local stepsSinceCheckIn = 0
 local checkIn
 local statusPhase
+local logProgress
+local stats = { moves = 0, scans = 0, ores = 0, unloads = 0, fuelTaken = 0, started = os.clock() }
 local stopRequested = false
 local updateRequested = false
 local veinBudget = 0
@@ -100,8 +102,10 @@ local function tryFetchFuel(target)
     unload(false, target)
     if turtle.getFuelLevel() <= before then
         lastFetchFail = os.clock()
+        log.write("fuel fetch from chest: nothing taken (fuel %s)", tostring(before))
         return false
     end
+    log.write("fuel fetch from chest: %s -> %s", tostring(before), tostring(turtle.getFuelLevel()))
     return true
 end
 
@@ -194,6 +198,20 @@ end
 local function dump(side)
     refuel(REFUEL_TARGET)
     local keep = fuelSlotToKeep()
+    local tally = {}
+    for _, slot in ipairs(SLOTS) do
+        local item = slot ~= keep and turtle.getItemDetail(slot)
+        if item then
+            local name = item.name:gsub("^[^:]+:", "")
+            tally[name] = (tally[name] or 0) + item.count
+        end
+    end
+    local parts = {}
+    for name, count in pairs(tally) do parts[#parts + 1] = { name = name, count = count } end
+    table.sort(parts, function(a, b) return a.count > b.count end)
+    local text = {}
+    for i = 1, math.min(12, #parts) do text[#text + 1] = parts[i].name .. " " .. parts[i].count end
+    if #text > 0 then log.write("dumped: %s", table.concat(text, ", ")) end
     for _, slot in ipairs(SLOTS) do
         if slot ~= keep and turtle.getItemCount(slot) > 0 then
             turtle.select(slot)
@@ -286,6 +304,9 @@ local function takeFuel(sideName, target)
             if not SUCK[sideName]() then break end
         end
         refuel(target)
+        if type(before) == "number" and turtle.getFuelLevel() > before then
+            stats.fuelTaken = stats.fuelTaken + (turtle.getFuelLevel() - before)
+        end
         if not inFront then dump(side) end
         if turtle.getFuelLevel() <= before then return end
     end
@@ -329,6 +350,7 @@ unload = function(keepTrash, fuelTarget, fuelOnly)
             side.dig()
             if not hasChest() then slots.arrange() end
             if not hasChest() then print("Warning: ender chest was not picked back up.") end
+            stats.unloads = stats.unloads + 1
             done = true
         end
         rememberChest(nil)
@@ -346,6 +368,7 @@ local function step(side, move, record, mustSucceed)
     for _ = 1, 30 do
         clear(side)
         if move(record) then
+            stats.moves = stats.moves + 1
             stepsSinceCheckIn = stepsSinceCheckIn + 1
             if checkIn and not unloading and stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
             return true
@@ -411,6 +434,7 @@ local function vein()
         if veinBudget > 0 and isOre(side.inspect()) and canAfford(4) then
             veinBudget = veinBudget - 1
             if withinRange(dir) and clear(side) and stepVertical(dir, "push", false) then
+                stats.ores = stats.ores + 1
                 vein()
                 undoMove()
             end
@@ -423,6 +447,7 @@ local function vein()
         if isOre(turtle.inspect()) and canAfford(4) then
             veinBudget = veinBudget - 1
             if clear(SIDES.front) and stepForward("push", false) then
+                stats.ores = stats.ores + 1
                 vein()
                 undoMove()
             end
@@ -662,6 +687,7 @@ local function geoScan()
         print("Geo scanner calibrated.")
     end
     scanFailures = 0
+    stats.scans = stats.scans + 1
     job.lastScanZ = nav.z()
     nav.save()
 
@@ -697,6 +723,7 @@ local function geoScan()
         if used + bestDistance > SCAN_BUDGET then break end
         if not canAfford(2 * bestDistance + 4) then break end
         if not travelTo(target.x, target.y, target.z, nil, false) then break end
+        stats.ores = stats.ores + 1
         travelled = travelled + bestDistance
     end
     if line then
@@ -766,6 +793,7 @@ local function waitForFuel(extra)
     job.phase = "waiting"
     nav.save()
     print("Out of fuel, waiting here. Put fuel into the inventory.")
+    log.write("waiting for fuel at %d,%d,%d (fuel %s)", nav.x(), nav.y(), nav.z(), tostring(turtle.getFuelLevel()))
     while not abort and not canAfford(extra) do
         checkIn()
         if not abort then waitForInventory(30) end
@@ -800,6 +828,7 @@ local function mineStep()
         if ore then
             veinBudget = VEIN_LIMIT
             if withinRange(dir) and stepVertical(dir, "push", false) then
+                stats.ores = stats.ores + 1
                 vein()
                 undoMove()
             end
@@ -826,6 +855,7 @@ local function lineWallCheck()
         if isOre(side.inspect()) then
             veinBudget = VEIN_LIMIT
             if withinRange(dir) and clear(side) and stepVertical(dir, "push", false) then
+                stats.ores = stats.ores + 1
                 vein()
                 undoMove()
             end
@@ -917,6 +947,12 @@ local function branchText(b)
     return ("%d/%d"):format(math.min(b, branches), branches)
 end
 
+logProgress = function()
+    log.write("progress z=%d moves=%d scans=%d ores=%d unloads=%d fuel=%s fuelFromChest=%d time=%dmin",
+        nav.z(), stats.moves, stats.scans, stats.ores, stats.unloads, tostring(turtle.getFuelLevel()),
+        stats.fuelTaken, math.floor((os.clock() - stats.started) / 60))
+end
+
 local function mineLine()
     local job = nav.job()
     returnToLine(nav.z())
@@ -926,6 +962,7 @@ local function mineLine()
         if nav.z() - lastReport >= 64 then
             lastReport = nav.z()
             print(("Line at %d, fuel: %s"):format(nav.z(), tostring(turtle.getFuelLevel())))
+            logProgress()
         end
     end
 end
@@ -958,6 +995,7 @@ local function mine()
             branch()
             if not abort then
                 print(("Branch %s done, fuel: %s"):format(branchText(b), tostring(turtle.getFuelLevel())))
+                logProgress()
             end
             checkIn()
         end
@@ -1168,6 +1206,7 @@ local function run()
             job.halted = not updateRequested or nil
             nav.save()
             log.write("stopped by remote at %d,%d,%d", nav.x(), nav.y(), nav.z())
+            logProgress()
             if not updateRequested then print("Stopped. Use resume or home to continue.") end
             return
         end
@@ -1180,6 +1219,7 @@ local function run()
     nav.save()
     checkIn()
     if job.startPos then pos.set(job.startPos) end
+    logProgress()
     nav.clear()
     log.write("done")
     print("Done.")

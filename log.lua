@@ -1,7 +1,7 @@
 local log = {}
 
 local PATH = "/miner.log"
-local MAX_SIZE = 48 * 1024
+local MAX_SIZE = 96 * 1024
 
 local function timestamp()
     if os.date then
