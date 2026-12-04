@@ -84,6 +84,13 @@ local function worldText(world)
     return ("%d %d %d %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
 end
 
+local function ageText(entry)
+    if not entry then return "" end
+    local age = math.floor(os.clock() - entry.seen)
+    if age < 60 then return "" end
+    return (" %dm old"):format(math.floor(age / 60))
+end
+
 local function summary(status)
     local phase = status.phase or "?"
     if status.saved then phase = phase .. "/" .. status.saved end
@@ -331,9 +338,8 @@ local function turtleMenu(id)
     local function info()
         local entry = turtles[id]
         local status = entry and entry.status or {}
-        local age = entry and math.floor(os.clock() - entry.seen) or 0
         return {
-            ("%s  %ds ago"):format(summary(status), age),
+            summary(status) .. ageText(entry),
             worldText(status.world),
             ("v%s %s"):format(tostring(status.version), tostring(status.pattern or status.mode or "")),
         }
@@ -406,8 +412,7 @@ local function mainList()
         for i = offset + 1, math.min(#ids, offset + rows) do
             local id = ids[i]
             local row = 2 + i - offset
-            local age = math.floor(os.clock() - turtles[id].seen)
-            local text = ("%s %s %ds"):format(nameOf(id), summary(turtles[id].status), age)
+            local text = ("%s %s%s"):format(nameOf(id), summary(turtles[id].status), ageText(turtles[id]))
             if i == selected then
                 term.setCursorPos(1, row)
                 term.setBackgroundColor(accentBg)
