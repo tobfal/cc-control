@@ -70,6 +70,58 @@ local function checkUpdates()
     pause()
 end
 
+local STATE_COLORS = { ok = colors.lime, unknown = colors.lightGray, low = colors.orange, missing = colors.orange }
+
+local function showChecks(checks)
+    resetScreen()
+    fillLine(1, accentBg)
+    writeAt(2, 1, "Item check", accentFg, accentBg)
+    local y = 3
+    for _, check in ipairs(checks) do
+        local fg = colors.white
+        if isColor then
+            fg = STATE_COLORS[check.state] or colors.white
+            if check.state == "missing" and check.required then fg = colors.red end
+        end
+        writeAt(2, y, ("%-18s%s"):format(check.label, check.state), fg, colors.black)
+        y = y + 1
+        if check.info then
+            writeAt(4, y, check.info, colors.white, colors.black)
+            y = y + 1
+        end
+    end
+end
+
+local function checkItems()
+    slots.arrange()
+    showChecks((slots.check()))
+    writeAt(2, h, "Press any key", colors.white, colors.black)
+    os.pullEvent("key")
+end
+
+local function startMining()
+    slots.arrange()
+    local checks, blocked, warnings = slots.check()
+    if blocked or warnings then
+        showChecks(checks)
+        if blocked then
+            writeAt(2, h - 1, "Cannot start.", colors.white, colors.black)
+            writeAt(2, h, "Press any key", colors.white, colors.black)
+            os.pullEvent("key")
+            return
+        end
+        writeAt(2, h, "Enter start  Bksp cancel", colors.white, colors.black)
+        while true do
+            local _, key = os.pullEvent("key")
+            if key == keys.enter or key == keys.numPadEnter then break end
+            if key == keys.backspace then return end
+        end
+        resetScreen()
+    end
+    shell.run("/strip")
+    pause()
+end
+
 local function draw(title, items, selected, hint)
     resetScreen()
     fillLine(1, accentBg)
@@ -147,11 +199,9 @@ local mainItems = {
         label = function()
             return ("Start strip mine (%dx%d)"):format(config.get("branches"), config.get("length"))
         end,
-        run = function()
-            shell.run("/strip")
-            pause()
-        end,
+        run = startMining,
     },
+    { label = function() return "Check items" end, run = checkItems },
     {
         label = function() return "Settings" end,
         run = function() runMenu("Settings", settingsItems, "<> change  Bksp back", true) end,

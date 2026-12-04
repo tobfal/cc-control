@@ -10,7 +10,7 @@ Put an EnderStorage ender chest, optionally a wireless or ender modem, and some 
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua
 ```
 
-The turtle downloads all files, reboots and opens the menu. On every boot it checks this repository for updates.
+The turtle downloads all files, reboots and opens the menu. "Check items" in the menu shows whether pickaxe, chunk controller, ender chest, modem and enough fuel are present. Starting without a pickaxe is blocked, other missing items only give a warning. On every boot it checks this repository for updates.
 
 ## Files
 

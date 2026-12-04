@@ -260,6 +260,12 @@ if args[1] == "unload" then
     return
 end
 
+local _, blocked = slots.check()
+if blocked then
+    print("No pickaxe equipped, cannot mine.")
+    return
+end
+
 if not hasChest() then
     print("Warning: no ender chest found.")
 end

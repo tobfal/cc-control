@@ -46,6 +46,68 @@ local function moveInto(target, test, reserved)
     return matches(target, test)
 end
 
+local function equippedMatches(pattern)
+    if turtle.getEquippedLeft and turtle.getEquippedRight then
+        for _, item in ipairs({ turtle.getEquippedLeft() or false, turtle.getEquippedRight() or false }) do
+            if item and item.name:find(pattern) then return true end
+        end
+        return false
+    end
+    for _, side in ipairs({ "left", "right" }) do
+        local kind = peripheral.getType(side)
+        if kind and kind:find(pattern) then return true end
+    end
+    return nil
+end
+
+local function fuelItemCount()
+    local previous = turtle.getSelectedSlot()
+    local count = 0
+    for slot = 1, 16 do
+        if turtle.getItemCount(slot) > 0 then
+            turtle.select(slot)
+            if turtle.refuel(0) then count = count + turtle.getItemCount(slot) end
+        end
+    end
+    turtle.select(previous)
+    return count
+end
+
+local function state(value)
+    if value == nil then return "unknown" end
+    return value and "ok" or "missing"
+end
+
+function slots.check()
+    local checks = {}
+    local function add(label, value, required, info)
+        checks[#checks + 1] = { label = label, state = state(value), required = required, info = info }
+    end
+
+    add("Pickaxe", equippedMatches("pickaxe"), true)
+    add("Chunk controller", equippedMatches("chunk"), false)
+    add("Ender chest", slots.isChest(turtle.getItemDetail(config.get("chestSlot"))), false)
+    add("Modem", slots.isModem(turtle.getItemDetail(config.get("modemSlot"))), false)
+
+    local fuel = turtle.getFuelLevel()
+    if fuel == "unlimited" then
+        add("Fuel", true, false, "unlimited")
+    else
+        local needed = config.get("branches") * (2 * config.get("spacing") + 4 * config.get("length"))
+        local items = fuelItemCount()
+        add("Fuel", fuel >= needed, false, ("%d/%d +%d items"):format(fuel, needed, items))
+        if checks[#checks].state == "missing" then checks[#checks].state = "low" end
+    end
+
+    local blocked, warnings = false, false
+    for _, check in ipairs(checks) do
+        if check.state == "missing" or check.state == "low" then
+            if check.required then blocked = true else warnings = true end
+        end
+    end
+    return checks, blocked, warnings
+end
+
 function slots.arrange()
     local previous = turtle.getSelectedSlot()
     local chestSlot = config.get("chestSlot")
