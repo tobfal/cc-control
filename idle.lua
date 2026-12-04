@@ -22,7 +22,7 @@ local SETTABLE = {
     pattern = "string", geoLength = "number", branches = "number", length = "number",
     spacing = "number", minFuel = "number", refuelTarget = "number", commInterval = "number",
     dropTrash = "boolean", veinMine = "boolean", geoScan = "boolean", fuelFromChest = "boolean",
-    group = "string",
+    group = "string", yRange = "number",
 }
 
 function idle.active()

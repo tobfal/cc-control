@@ -245,6 +245,7 @@ local SETTINGS = {
     { key = "veinMine", label = "vein mining (on/off)" },
     { key = "geoScan", label = "geo scanner (on/off)" },
     { key = "fuelFromChest", label = "fuel from chest" },
+    { key = "yRange", label = "max Y offset" },
     { key = "group", label = "group (password)" },
 }
 

@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.5.0"
+config.version = "1.5.1"
 
 config.defaults = {
     branches = 10,
@@ -24,6 +24,7 @@ config.defaults = {
     geoLength = 256,
     pattern = "line",
     remoteIdle = true,
+    yRange = 8,
     fuelFromChest = true,
 }
 

@@ -277,6 +277,7 @@ local settingsItems = {
     toggleItem("Drop trash", "dropTrash"),
     toggleItem("Vein mining", "veinMine"),
     toggleItem("Geo scanner", "geoScan"),
+    numberItem("Max Y offset", "yRange", 1, 1),
     {
         label = function() return ("%-15s< %s >"):format("Scan pattern", config.get("pattern")) end,
         change = function() config.set("pattern", config.get("pattern") == "line" and "strip" or "line") end,

@@ -20,6 +20,12 @@ local DROP_TRASH = config.get("dropTrash")
 local VEIN = config.get("veinMine")
 local VEIN_LIMIT = config.get("veinLimit")
 local VEIN_RESERVE = VEIN and 4 * VEIN_LIMIT or 0
+local Y_RANGE = math.max(1, config.get("yRange"))
+
+local function withinRange(dir)
+    local y = nav.y() + (dir == "up" and 1 or dir == "down" and -1 or 0)
+    return math.abs(y) <= Y_RANGE
+end
 local SCANNER_SLOT = config.get("scannerSlot")
 local SCAN_RADIUS = config.get("scanRadius")
 local SCAN_INTERVAL = config.get("scanInterval")
@@ -393,7 +399,7 @@ local function vein()
         local side = SIDES[dir]
         if veinBudget > 0 and isOre(side.inspect()) and canAfford(4) then
             veinBudget = veinBudget - 1
-            if clear(side) and stepVertical(dir, "push", false) then
+            if withinRange(dir) and clear(side) and stepVertical(dir, "push", false) then
                 vein()
                 undoMove()
             end
@@ -654,7 +660,7 @@ local function geoScan()
         if isOreEntry(block) and (block.x ~= 0 or block.y ~= 0 or block.z ~= 0) then
             local dx, dz = worldToNav(job.worldRot, block.x, block.z)
             local tx, ty, tz = x0 + dx, y0 + block.y, z0 + dz
-            if not inTunnelPlan(tx, ty, tz) then
+            if math.abs(ty) <= Y_RANGE and not inTunnelPlan(tx, ty, tz) then
                 targets[#targets + 1] = { x = tx, y = ty, z = tz }
             end
         end
@@ -781,7 +787,7 @@ local function mineStep()
         clear(side)
         if ore then
             veinBudget = VEIN_LIMIT
-            if stepVertical(dir, "push", false) then
+            if withinRange(dir) and stepVertical(dir, "push", false) then
                 vein()
                 undoMove()
             end
@@ -807,7 +813,7 @@ local function lineWallCheck()
         local side = SIDES[dir]
         if isOre(side.inspect()) then
             veinBudget = VEIN_LIMIT
-            if clear(side) and stepVertical(dir, "push", false) then
+            if withinRange(dir) and clear(side) and stepVertical(dir, "push", false) then
                 vein()
                 undoMove()
             end
