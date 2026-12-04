@@ -752,9 +752,10 @@ checkIn = function()
             unload()
         elseif command == "refuel" then
             local before = turtle.getFuelLevel()
-            refuel(REFUEL_TARGET)
+            local target = unlimited() and 0 or turtle.getFuelLimit()
+            refuel(target)
             lastFetchFail = -math.huge
-            if not unlimited() and turtle.getFuelLevel() < REFUEL_TARGET then tryFetchFuel(REFUEL_TARGET) end
+            if not unlimited() and turtle.getFuelLevel() < target then tryFetchFuel(target) end
             log.write("remote refuel %s -> %s", tostring(before), tostring(turtle.getFuelLevel()))
         end
     end
@@ -971,9 +972,10 @@ end
 
 if mode == "fuel" then
     local before = turtle.getFuelLevel()
-    refuel(REFUEL_TARGET)
-    if not unlimited() and turtle.getFuelLevel() < REFUEL_TARGET and FUEL_FROM_CHEST then
-        unload(true, REFUEL_TARGET, true)
+    local target = unlimited() and 0 or turtle.getFuelLimit()
+    refuel(target)
+    if not unlimited() and turtle.getFuelLevel() < target and FUEL_FROM_CHEST then
+        unload(true, target, true)
     end
     print(("Fuel: %s -> %s"):format(tostring(before), tostring(turtle.getFuelLevel())))
     log.write("refuel %s -> %s", tostring(before), tostring(turtle.getFuelLevel()))
