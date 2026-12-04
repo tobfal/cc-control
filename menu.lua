@@ -181,6 +181,8 @@ local function draw(title, items, selected, hint)
     end
 
     writeAt(2, h, hint, colors.white, colors.black)
+    local version = "v" .. tostring(config.version)
+    writeAt(w - #version, h, version, colors.white, colors.black)
 end
 
 local function visibleItems(all)

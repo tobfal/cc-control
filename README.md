@@ -1,5 +1,7 @@
 # cc-stripminer
 
+Current version: see `config.version` in `config.lua`. The menu shows it in the bottom right corner, and "Check for updates" reports the old and new version.
+
 Strip mining program for ComputerCraft mining turtles with an arrow-key menu, automatic refueling, EnderStorage ender chest unloading and auto-update from this repository.
 
 ## Install

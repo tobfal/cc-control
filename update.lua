@@ -11,6 +11,7 @@ if not fs.exists("/config.lua") then
 end
 
 local config = dofile("/config.lua")
+local oldVersion = config.version or "unknown"
 
 local function fetch(path)
     local response = http.get(config.repo .. path)
@@ -59,6 +60,14 @@ for _, path in ipairs(changed) do
     end
 end
 
-if #changed == 0 then print("Everything up to date.") end
+local ok, updated = pcall(dofile, "/config.lua")
+local newVersion = ok and updated.version or oldVersion
+if newVersion ~= oldVersion then
+    print(("Updated from v%s to v%s."):format(oldVersion, newVersion))
+elseif #changed == 0 then
+    print(("Version v%s is up to date."):format(newVersion))
+else
+    print(("Version v%s, files refreshed."):format(newVersion))
+end
 
 return changed

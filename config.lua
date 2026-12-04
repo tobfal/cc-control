@@ -1,5 +1,7 @@
 local config = {}
 
+config.version = "1.0.0"
+
 config.defaults = {
     branches = 10,
     length = 8,

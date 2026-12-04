@@ -583,6 +583,7 @@ local function status(override)
         freeSlots = freeSlots(),
         chest = hasChest(),
         scanner = hasScanner and true or false,
+        version = config.version,
     }
 end
 
