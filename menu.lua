@@ -253,6 +253,13 @@ local settingsItems = {
     toggleItem("Drop trash", "dropTrash"),
     toggleItem("Vein mining", "veinMine"),
     toggleItem("Geo scanner", "geoScan"),
+    {
+        label = function()
+            local value = config.get("geoLength")
+            return ("%-15s< %s >"):format("Line length", value == 0 and "endless" or tostring(value))
+        end,
+        change = function(d) config.set("geoLength", math.max(0, config.get("geoLength") + d * 16)) end,
+    },
     toggleItem("Fuel from chest", "fuelFromChest"),
     { label = function() return "Reset to defaults" end, run = config.reset },
 }
@@ -260,6 +267,10 @@ local settingsItems = {
 local mainItems = {
     {
         label = function()
+            if config.get("geoScan") and slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))) then
+                local length = config.get("geoLength")
+                return ("Start geo mining (%s)"):format(length == 0 and "endless" or tostring(length))
+            end
             local count = config.get("branches")
             return ("Start strip mine (%sx%d)"):format(count == 0 and "inf" or tostring(count), config.get("length"))
         end,

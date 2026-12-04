@@ -339,8 +339,17 @@ local function stepVertical(dir, record, mustSucceed)
     return step(SIDES[dir], dir == "up" and nav.up or nav.down, record, mustSucceed)
 end
 
+local function isLineMode()
+    return nav.active() and nav.job().mode == "line"
+end
+
+local function isEndless()
+    if isLineMode() then return nav.job().lineLength == 0 end
+    return branches == 0
+end
+
 local function homeCost()
-    if branches == 0 then return 2 * nav.veinDepth() + 5 end
+    if isEndless() then return 2 * nav.veinDepth() + 5 end
     return math.abs(nav.x()) + math.abs(nav.y()) + math.abs(nav.z()) + 2 * nav.veinDepth() + 5
 end
 
@@ -397,7 +406,9 @@ end
 
 local WORLD = { [0] = { 0, -1 }, [1] = { 1, 0 }, [2] = { 0, 1 }, [3] = { -1, 0 } }
 local stepsSinceScan = 0
-local lastScanOk = false
+local scanFailures = 0
+local scannerFailed = false
+local scanLogged = false
 
 local function navToWorld(rot, dx, dz)
     local forward, right = WORLD[rot], WORLD[(rot + 1) % 4]
@@ -425,26 +436,84 @@ local function isOreEntry(entry)
     return name:find("_ore$") ~= nil
 end
 
+local function isScannerSide(side)
+    return peripheral.hasType(side, "geo_scanner") or peripheral.hasType(side, "geoScanner")
+end
+
+local function normalize(blocks)
+    local limit = SCAN_RADIUS + 1
+    local minX, maxX, minY, maxY, minZ, maxZ
+    local absolute = false
+    for _, block in ipairs(blocks) do
+        local x, y, z = block.x, block.y, block.z
+        if type(x) == "number" and type(y) == "number" and type(z) == "number" then
+            if math.abs(x) > limit or math.abs(y) > limit or math.abs(z) > limit then absolute = true end
+            minX, maxX = math.min(minX or x, x), math.max(maxX or x, x)
+            minY, maxY = math.min(minY or y, y), math.max(maxY or y, y)
+            minZ, maxZ = math.min(minZ or z, z), math.max(maxZ or z, z)
+        end
+    end
+    if not absolute then return blocks, false end
+    local cx = math.floor((minX + maxX) / 2 + 0.5)
+    local cy = math.floor((minY + maxY) / 2 + 0.5)
+    local cz = math.floor((minZ + maxZ) / 2 + 0.5)
+    local relative = {}
+    for _, block in ipairs(blocks) do
+        if type(block.x) == "number" then
+            relative[#relative + 1] = { name = block.name, tags = block.tags, x = block.x - cx, y = block.y - cy, z = block.z - cz }
+        end
+    end
+    return relative, true
+end
+
 local function scanOnce()
     local side = tools.pickaxeSide()
-    if not tools.swap(side, SCANNER_SLOT) then return nil end
-    local blocks
-    if peripheral.hasType(side, "geoScanner") then
+    if not tools.swap(side, SCANNER_SLOT) then return nil, "could not equip the scanner" end
+    local blocks, reason
+    if not isScannerSide(side) then
+        reason = "no geo scanner peripheral on " .. side
+    else
         local scanner = peripheral.wrap(side)
-        local cost = scanner.cost and scanner.cost(SCAN_RADIUS) or 0
-        if canAfford(cost + 4) then
+        local cost = 0
+        if scanner.cost then
+            local ok, value = pcall(scanner.cost, SCAN_RADIUS)
+            if ok and type(value) == "number" then cost = value end
+        end
+        if not canAfford(cost + 4) then
+            reason = ("not enough fuel for a scan (cost %d)"):format(cost)
+        else
             for _ = 1, 20 do
-                local result = scanner.scan(SCAN_RADIUS)
-                if type(result) == "table" then
+                local ok, result, err = pcall(scanner.scan, SCAN_RADIUS)
+                if ok and type(result) == "table" then
                     blocks = result
                     break
                 end
+                reason = tostring(ok and err or result)
                 sleep(0.5)
             end
         end
     end
     if not tools.swap(side, SCANNER_SLOT) then error("Could not re-equip the pickaxe.") end
-    return blocks
+    if blocks then
+        local absolute
+        blocks, absolute = normalize(blocks)
+        if absolute then reason = "absolute coordinates converted" end
+    end
+    return blocks, reason
+end
+
+local function logScan(blocks, note, info)
+    if scanLogged then return end
+    scanLogged = true
+    local file = fs.open("/scan.log", "w")
+    file.writeLine("version " .. tostring(config.version))
+    file.writeLine("blocks " .. #blocks .. ", note: " .. tostring(note))
+    file.writeLine("calibration: " .. tostring(info))
+    file.writeLine("nav position " .. nav.x() .. "," .. nav.y() .. "," .. nav.z() .. " facing " .. nav.facing())
+    for i = 1, math.min(5, #blocks) do
+        file.writeLine(textutils.serialize(blocks[i]))
+    end
+    file.close()
 end
 
 local function physicalWorldDir(blocks)
@@ -463,7 +532,7 @@ end
 
 local function calibrate(blocks)
     local physical = physicalWorldDir(blocks)
-    if physical and not nav.ambiguous() then return (physical - nav.facing()) % 4 end
+    if physical and not nav.ambiguous() then return (physical - nav.facing()) % 4, "from f/r fields" end
     local solid = {}
     for _, block in ipairs(blocks) do
         if type(block.name) == "string" and not block.name:find("air") then
@@ -473,6 +542,7 @@ local function calibrate(blocks)
     local x0, y0, z0 = nav.x(), nav.y(), nav.z()
     local cells = nav.visitedCells()
     local scores = {}
+    local checkedCells = 0
     for rot = 0, 3 do
         local bad, checked = 0, 0
         for _, cell in ipairs(cells) do
@@ -484,56 +554,83 @@ local function calibrate(blocks)
                 if solid[wx .. "," .. dy .. "," .. wz] then bad = bad + 1 end
             end
         end
-        if checked < 3 then return nil end
+        checkedCells = checked
         scores[rot] = bad
     end
+    if checkedCells < 3 then return nil, "tunnel too short yet", true end
+    local text = ("scores %d %d %d %d"):format(scores[0], scores[1], scores[2], scores[3])
     local best
     for rot = 0, 3 do
         if best == nil or scores[rot] < scores[best] then best = rot end
     end
     for rot = 0, 3 do
-        if rot ~= best and scores[rot] < scores[best] + 3 then return nil end
+        if rot ~= best and scores[rot] < scores[best] + 3 then return nil, text end
     end
-    if scores[best] > 1 then return nil end
-    return best
+    if scores[best] > 1 then return nil, text end
+    return best, text
 end
 
 local function inTunnelPlan(x, y, z)
+    if isLineMode() then return x == 0 and y == 0 and z > nav.z() end
     if y < -1 or y > 1 then return false end
     if branches ~= 0 and z > branches * spacing then return false end
     if x == 0 and z >= 0 then return true end
     return z > 0 and z % spacing == 0 and math.abs(x) <= branchLength
 end
 
-local function travelTo(tx, ty, tz)
+local function travelTo(tx, ty, tz, record, mustSucceed)
+    local function affordable()
+        return mustSucceed or canAfford(4)
+    end
     while nav.y() ~= ty do
-        if not canAfford(4) or not stepVertical(nav.y() < ty and "up" or "down", "push", false) then return false end
+        if not affordable() or not stepVertical(nav.y() < ty and "up" or "down", record, mustSucceed) then return false end
     end
     while nav.x() ~= tx do
         nav.face(nav.x() < tx and 1 or 3)
-        if not canAfford(4) or not stepForward("push", false) then return false end
+        if not affordable() or not stepForward(record, mustSucceed) then return false end
     end
     while nav.z() ~= tz do
         nav.face(nav.z() < tz and 0 or 2)
-        if not canAfford(4) or not stepForward("push", false) then return false end
+        if not affordable() or not stepForward(record, mustSucceed) then return false end
     end
     return true
 end
 
+local function returnToLine(minZ)
+    travelTo(0, 0, math.max(minZ, nav.z()), nil, true)
+    nav.face(0)
+end
+
+local function scanFailed(reason)
+    scanFailures = scanFailures + 1
+    print("Scan problem: " .. tostring(reason))
+    if scanFailures >= 3 then
+        scannerFailed = true
+        print("Geo scanner off for this run, checking walls instead. See /scan.log")
+    end
+end
+
 local function geoScan()
     local job = nav.job()
-    local blocks = scanOnce()
-    lastScanOk = blocks ~= nil
-    if not blocks then return end
+    local blocks, note = scanOnce()
+    if not blocks then
+        scanFailed(note)
+        return
+    end
     if not job.worldRot then
-        job.worldRot = calibrate(blocks)
-        nav.save()
-        if not job.worldRot then
-            lastScanOk = false
+        local rot, info, tooEarly = calibrate(blocks)
+        logScan(blocks, note, info)
+        if not rot then
+            if not tooEarly then scanFailed("calibration failed, " .. tostring(info)) end
             return
         end
+        job.worldRot = rot
+        nav.save()
         print("Geo scanner calibrated.")
     end
+    scanFailures = 0
+    job.lastScanZ = nav.z()
+    nav.save()
 
     local x0, y0, z0 = nav.x(), nav.y(), nav.z()
     local targets = {}
@@ -549,6 +646,9 @@ local function geoScan()
     if #targets == 0 then return end
 
     local facing = nav.facing()
+    local line = isLineMode()
+    local record = not line and "push" or nil
+    local travelled = 0
     while #targets > 0 and not abort do
         local bestIndex, bestDistance
         for i, target in ipairs(targets) do
@@ -558,12 +658,18 @@ local function geoScan()
             end
         end
         local target = table.remove(targets, bestIndex)
-        if nav.veinDepth() + bestDistance > SCAN_BUDGET then break end
+        local used = line and travelled or nav.veinDepth()
+        if used + bestDistance > SCAN_BUDGET then break end
         if not canAfford(2 * bestDistance + 4) then break end
-        if not travelTo(target.x, target.y, target.z) then break end
+        if not travelTo(target.x, target.y, target.z, record, false) then break end
+        travelled = travelled + bestDistance
     end
-    undoVein()
-    nav.face(facing)
+    if line then
+        returnToLine(z0)
+    else
+        undoVein()
+        nav.face(facing)
+    end
 end
 
 local function status(override)
@@ -573,8 +679,9 @@ local function status(override)
         id = os.getComputerID(),
         label = os.getComputerLabel(),
         phase = override or job.phase,
-        branch = job.branches == 0 and job.branch or math.min(job.branch, job.branches),
-        branches = job.branches,
+        branch = job.mode == "line" and nav.z() or (job.branches == 0 and job.branch or math.min(job.branch, job.branches)),
+        branches = job.mode == "line" and job.lineLength or job.branches,
+        mode = job.mode or "branch",
         x = nav.x(),
         y = nav.y(),
         z = nav.z(),
@@ -620,7 +727,7 @@ end
 
 local function mineStep()
     if not canAfford(2) then
-        if branches == 0 then
+        if isEndless() then
             waitForFuel(2)
             if abort then return end
         else
@@ -633,7 +740,7 @@ local function mineStep()
     end
     ensureSpace(4)
     stepForward(nil, true)
-    local scanning = hasScanner and lastScanOk and nav.job().worldRot ~= nil
+    local scanning = hasScanner and not scannerFailed
     for _, dir in ipairs({ "up", "down" }) do
         local side = SIDES[dir]
         local ore = VEIN and not scanning and isOre(side.inspect())
@@ -650,12 +757,56 @@ local function mineStep()
         veinBudget = VEIN_LIMIT
         vein()
     end
-    if hasScanner then
+    if scanning then
         stepsSinceScan = stepsSinceScan + 1
-        if stepsSinceScan >= SCAN_INTERVAL then
+        local interval = nav.job().worldRot and SCAN_INTERVAL or 4
+        if stepsSinceScan >= interval then
             stepsSinceScan = 0
             geoScan()
         end
+    end
+    stepsSinceCheckIn = stepsSinceCheckIn + 1
+    if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
+end
+
+local function lineWallCheck()
+    if not VEIN then return end
+    for _, dir in ipairs({ "up", "down" }) do
+        local side = SIDES[dir]
+        if isOre(side.inspect()) then
+            veinBudget = VEIN_LIMIT
+            if clear(side) and stepVertical(dir, "push", false) then
+                vein()
+                undoMove()
+            end
+        end
+    end
+    veinBudget = VEIN_LIMIT
+    vein()
+end
+
+local function lineStep()
+    if not canAfford(2) then
+        if isEndless() then
+            waitForFuel(2)
+            if abort then return end
+        else
+            abort = true
+            nav.job().phase = "returning"
+            nav.save()
+            print("Fuel low, returning to start.")
+            return
+        end
+    end
+    ensureSpace(4)
+    nav.face(0)
+    stepForward(nil, true)
+    local job = nav.job()
+    if hasScanner and not scannerFailed then
+        local interval = job.worldRot and SCAN_INTERVAL or 4
+        if nav.z() - (job.lastScanZ or 0) >= interval then geoScan() end
+    else
+        lineWallCheck()
     end
     stepsSinceCheckIn = stepsSinceCheckIn + 1
     if stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
@@ -716,6 +867,19 @@ end
 local function branchText(b)
     if branches == 0 then return ("%d (endless)"):format(b) end
     return ("%d/%d"):format(math.min(b, branches), branches)
+end
+
+local function mineLine()
+    local job = nav.job()
+    returnToLine(nav.z())
+    local lastReport = nav.z()
+    while not abort and (job.lineLength == 0 or nav.z() < job.lineLength) do
+        lineStep()
+        if nav.z() - lastReport >= 64 then
+            lastReport = nav.z()
+            print(("Line at %d, fuel: %s"):format(nav.z(), tostring(turtle.getFuelLevel())))
+        end
+    end
 end
 
 local function mine()
@@ -784,7 +948,7 @@ local NAV_DZ = { [0] = 1, [1] = 0, [2] = -1, [3] = 0 }
 
 local function scannedNames()
     local rot = nav.job().worldRot
-    if not hasScanner or rot == nil then return nil end
+    if not hasScanner or scannerFailed or rot == nil then return nil end
     local blocks = scanOnce()
     if not blocks then return nil end
     local physical = physicalWorldDir(blocks)
@@ -815,6 +979,7 @@ end
 
 local function resolveFacing()
     local predicted = nav.ambiguous() and scannedNames() or nil
+    local tried = {}
     while true do
         for _ = 1, 4 do
             if not nav.ambiguous() then return true end
@@ -826,9 +991,22 @@ local function resolveFacing()
             if not nav.ambiguous() then return true end
             nav.turnRight()
         end
+        tried[nav.x() .. "," .. nav.y() .. "," .. nav.z()] = true
         local entry = nav.lastVein()
-        if not entry or entry.kind == "f" then return false end
-        undoMove()
+        if entry then
+            if entry.kind == "f" then return false end
+            undoMove()
+        else
+            local nextDir
+            for _, dir in ipairs({ "up", "down" }) do
+                local y = nav.y() + (dir == "up" and 1 or -1)
+                if not nextDir and nav.isVisited(nav.x(), y, nav.z()) and not tried[nav.x() .. "," .. y .. "," .. nav.z()] then
+                    nextDir = dir
+                end
+            end
+            if not nextDir and nav.y() ~= 0 then nextDir = nav.y() < 0 and "up" or "down" end
+            if not nextDir or not stepVertical(nextDir, nil, false) then return false end
+        end
     end
 end
 
@@ -842,7 +1020,11 @@ if mode == "resume" then
     job.halted = nil
     nav.save()
     branches, branchLength, spacing = job.branches, job.length, job.spacing
-    print(("Resuming at x=%d y=%d z=%d, branch %s."):format(nav.x(), nav.y(), nav.z(), branchText(job.branch)))
+    if job.mode == "line" then
+        print(("Resuming geo line at x=%d y=%d z=%d."):format(nav.x(), nav.y(), nav.z()))
+    else
+        print(("Resuming at x=%d y=%d z=%d, branch %s."):format(nav.x(), nav.y(), nav.z(), branchText(job.branch)))
+    end
     recoverChest()
     if not resolveFacing() then
         job.halted = true
@@ -853,7 +1035,7 @@ if mode == "resume" then
     undoVein()
     goToY(0)
     if job.phase == "waiting" then job.phase = "mining" end
-    if job.phase == "mining" then
+    if job.phase == "mining" and job.mode ~= "line" then
         clear(SIDES.up)
         clear(SIDES.down)
     end
@@ -867,6 +1049,8 @@ else
         branches = branches,
         length = branchLength,
         spacing = spacing,
+        mode = hasScanner and "line" or "branch",
+        lineLength = config.get("geoLength"),
     })
 end
 
@@ -878,8 +1062,13 @@ else
     print("No wireless modem found, remote control disabled.")
 end
 
-if branches == 0 then print("Endless mode: mining until stopped, waits in place when out of fuel.") end
-local totalMoves = math.max(branches, 1) * (2 * spacing + 4 * branchLength)
+if isLineMode() then
+    local length = nav.job().lineLength
+    print(length == 0 and "Geo mode: endless straight line." or ("Geo mode: straight line of %d blocks."):format(length))
+elseif branches == 0 then
+    print("Endless mode: mining until stopped, waits in place when out of fuel.")
+end
+local totalMoves = isLineMode() and 2 * math.max(nav.job().lineLength, 64) or math.max(branches, 1) * (2 * spacing + 4 * branchLength)
 if mode ~= "resume" and not unlimited() and turtle.getFuelLevel() < totalMoves then
     print(("Warning: full run needs about %d fuel, have %d."):format(totalMoves, turtle.getFuelLevel()))
 end
@@ -888,12 +1077,17 @@ local function run()
     ensureFuel()
     local job = nav.job()
     if job.phase == "mining" then
-        if mode ~= "resume" then
+        if mode ~= "resume" and job.mode ~= "line" then
             clear(SIDES.up)
             clear(SIDES.down)
         end
         checkIn()
-        mine()
+        if mode == "resume" and job.mode == "line" then
+            travelTo(0, 0, math.max(0, job.lastScanZ or nav.z()), nil, true)
+            nav.face(0)
+        end
+        if hasScanner and (mode ~= "resume" or job.mode == "line") then geoScan() end
+        if job.mode == "line" then mineLine() else mine() end
         job.phase = "returning"
         nav.save()
     end

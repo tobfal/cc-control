@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.0.0"
+config.version = "1.2.0"
 
 config.defaults = {
     branches = 10,
@@ -19,8 +19,9 @@ config.defaults = {
     geoScan = true,
     scannerSlot = 14,
     scanRadius = 8,
-    scanInterval = 8,
-    scanBudget = 96,
+    scanInterval = 16,
+    scanBudget = 512,
+    geoLength = 256,
     fuelFromChest = true,
 }
 

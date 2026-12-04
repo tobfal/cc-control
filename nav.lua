@@ -140,6 +140,10 @@ local function isVisited(x, y, z)
     return false
 end
 
+function nav.isVisited(x, y, z)
+    return isVisited(x, y, z)
+end
+
 function nav.observeFront(solid)
     if not state.candidates or not solid then return true end
     local keep = {}

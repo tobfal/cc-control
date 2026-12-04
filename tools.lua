@@ -2,7 +2,7 @@ local config = dofile("/config.lua")
 
 local tools = {}
 
-local SWAPPABLE_TYPES = { "modem", "geoScanner" }
+local SWAPPABLE_TYPES = { "modem", "geo_scanner", "geoScanner" }
 
 function tools.isPickaxe(item)
     return item ~= nil and item.name:find("pickaxe") ~= nil
