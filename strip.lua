@@ -301,7 +301,7 @@ local function status(override)
         id = os.getComputerID(),
         label = os.getComputerLabel(),
         phase = override or job.phase,
-        branch = math.min(job.branch, job.branches),
+        branch = job.branches == 0 and job.branch or math.min(job.branch, job.branches),
         branches = job.branches,
         x = nav.x(),
         y = nav.y(),
@@ -409,10 +409,15 @@ local function hasFuelFor(moves)
     return turtle.getFuelLevel() >= moves
 end
 
+local function branchText(b)
+    if branches == 0 then return ("%d (endless)"):format(b) end
+    return ("%d/%d"):format(math.min(b, branches), branches)
+end
+
 local function mine()
     local job = nav.job()
-    for b = math.max(job.branch, 1), branches do
-        if abort then break end
+    local b = math.max(job.branch, 1)
+    while not abort and (branches == 0 or b <= branches) do
         local target = b * spacing
         if job.side == nil then
             local needed = (target - nav.z()) + 4 * branchLength + target + VEIN_RESERVE
@@ -430,10 +435,11 @@ local function mine()
         if not abort then
             branch()
             if not abort then
-                print(("Branch %d/%d done, fuel: %s"):format(b, branches, tostring(turtle.getFuelLevel())))
+                print(("Branch %s done, fuel: %s"):format(branchText(b), tostring(turtle.getFuelLevel())))
             end
             checkIn()
         end
+        b = b + 1
     end
 end
 
@@ -487,7 +493,7 @@ if mode == "resume" then
     job.halted = nil
     nav.save()
     branches, branchLength, spacing = job.branches, job.length, job.spacing
-    print(("Resuming at x=%d y=%d z=%d, branch %d/%d."):format(nav.x(), nav.y(), nav.z(), math.min(job.branch, branches), branches))
+    print(("Resuming at x=%d y=%d z=%d, branch %s."):format(nav.x(), nav.y(), nav.z(), branchText(job.branch)))
     recoverChest()
     if not resolveFacing() then
         job.halted = true
@@ -521,7 +527,8 @@ else
     print("No wireless modem found, remote control disabled.")
 end
 
-local totalMoves = branches * (2 * spacing + 4 * branchLength)
+if branches == 0 then print("Endless mode: mining until fuel only covers the way home.") end
+local totalMoves = math.max(branches, 1) * (2 * spacing + 4 * branchLength)
 if mode ~= "resume" and not unlimited() and turtle.getFuelLevel() < totalMoves then
     print(("Warning: full run needs about %d fuel, have %d."):format(totalMoves, turtle.getFuelLevel()))
 end

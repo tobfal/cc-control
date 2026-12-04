@@ -93,7 +93,7 @@ function slots.check()
     if fuel == "unlimited" then
         add("Fuel", true, false, "unlimited")
     else
-        local needed = config.get("branches") * (2 * config.get("spacing") + 4 * config.get("length"))
+        local needed = math.max(config.get("branches"), 1) * (2 * config.get("spacing") + 4 * config.get("length"))
         local items = fuelItemCount()
         add("Fuel", fuel >= needed, false, ("%d/%d +%d items"):format(fuel, needed, items))
         if checks[#checks].state == "missing" then checks[#checks].state = "low" end

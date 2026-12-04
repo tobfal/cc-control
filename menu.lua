@@ -218,7 +218,13 @@ local function toggleItem(label, key)
 end
 
 local settingsItems = {
-    numberItem("Branches", "branches", 1, 1),
+    {
+        label = function()
+            local value = config.get("branches")
+            return ("%-15s< %s >"):format("Branches", value == 0 and "endless" or tostring(value))
+        end,
+        change = function(d) config.set("branches", math.max(0, config.get("branches") + d)) end,
+    },
     numberItem("Branch length", "length", 1, 1),
     numberItem("Spacing", "spacing", 1, 2),
     numberItem("Min fuel", "minFuel", 50, 50),
@@ -232,7 +238,8 @@ local settingsItems = {
 local mainItems = {
     {
         label = function()
-            return ("Start strip mine (%dx%d)"):format(config.get("branches"), config.get("length"))
+            local count = config.get("branches")
+            return ("Start strip mine (%sx%d)"):format(count == 0 and "inf" or tostring(count), config.get("length"))
         end,
         run = startMining,
     },
