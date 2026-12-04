@@ -7,7 +7,9 @@ local pos = dofile("/pos.lua")
 
 local idle = {}
 
-local PROTOCOL = config.protocol
+local function proto()
+    return config.protocolName()
+end
 local side
 local active = false
 local programShell
@@ -20,6 +22,7 @@ local SETTABLE = {
     pattern = "string", geoLength = "number", branches = "number", length = "number",
     spacing = "number", minFuel = "number", refuelTarget = "number", commInterval = "number",
     dropTrash = "boolean", veinMine = "boolean", geoScan = "boolean", fuelFromChest = "boolean",
+    group = "string",
 }
 
 function idle.active()
@@ -88,7 +91,7 @@ local function status()
 end
 
 local function reply(id, command, ok, message)
-    rednet.send(id, { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }, PROTOCOL)
+    rednet.send(id, { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }, proto())
 end
 
 local MOVES = {
@@ -170,7 +173,7 @@ end
 local handlers = {}
 
 function handlers.status(id)
-    rednet.send(id, status(), PROTOCOL)
+    rednet.send(id, status(), proto())
 end
 
 function handlers.set(id, message)
@@ -180,6 +183,11 @@ function handlers.set(id, message)
     end
     if message.key == "pattern" and message.value ~= "line" and message.value ~= "strip" then
         return reply(id, "set", false, "pattern must be line or strip")
+    end
+    if message.key == "group" then
+        reply(id, "set", true, "group set to '" .. message.value .. "', the turtle now only answers that group")
+        config.set("group", message.value)
+        return
     end
     config.set(message.key, message.value)
     reply(id, "set", true, message.key .. " = " .. tostring(message.value))
@@ -294,10 +302,10 @@ end
 local seen = {}
 
 function idle.handle(id, message, protocol)
-    if protocol ~= PROTOCOL or not forMe(message) then return false end
+    if protocol ~= proto() or not forMe(message) then return false end
     local command = message.command
     local handler = handlers[command]
-    rednet.send(id, { type = "ack", id = os.getComputerID(), command = command, ok = handler ~= nil }, PROTOCOL)
+    rednet.send(id, { type = "ack", id = os.getComputerID(), command = command, ok = handler ~= nil }, proto())
     if not handler then return true end
     if message.seq then
         local key = id .. ":" .. tostring(message.seq)

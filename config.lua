@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.4.6"
+config.version = "1.5.0"
 
 config.defaults = {
     branches = 10,
@@ -89,6 +89,12 @@ config.remoteFiles = {
 }
 
 local PREFIX = "strip."
+
+function config.protocolName()
+    local group = settings.get(PREFIX .. "group")
+    if type(group) == "string" and group ~= "" then return config.protocol .. ":" .. group end
+    return config.protocol
+end
 
 function config.get(key)
     return settings.get(PREFIX .. key, config.defaults[key])

@@ -1,4 +1,12 @@
-local PROTOCOL = "stripminer"
+local BASE_PROTOCOL = "stripminer"
+
+local function groupProtocol()
+    local group = settings.get("strip.group")
+    if type(group) == "string" and group ~= "" then return BASE_PROTOCOL .. ":" .. group end
+    return BASE_PROTOCOL
+end
+
+local PROTOCOL = groupProtocol()
 local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 
@@ -237,6 +245,7 @@ local SETTINGS = {
     { key = "veinMine", label = "vein mining (on/off)" },
     { key = "geoScan", label = "geo scanner (on/off)" },
     { key = "fuelFromChest", label = "fuel from chest" },
+    { key = "group", label = "group (password)" },
 }
 
 local function settingsMenu(id)
@@ -368,6 +377,26 @@ local function latestBase()
     return REPO
 end
 
+local function changeGroup(first)
+    clear()
+    header("Group")
+    term.setCursorPos(1, 3)
+    term.setBackgroundColor(colors.black)
+    term.setTextColor(colors.white)
+    print("Like a password: you only")
+    print("see turtles of this group.")
+    print("Set the same group on your")
+    print("turtles (Settings > Group).")
+    print("Empty = public.")
+    if not first then print("Current: " .. tostring(settings.get("strip.group") or "")) end
+    write("> ")
+    local value = read() or ""
+    settings.set("strip.group", value)
+    settings.save()
+    PROTOCOL = groupProtocol()
+    for id in pairs(turtles) do turtles[id] = nil end
+end
+
 local function updateRemote()
     clear()
     print("Updating remote...")
@@ -402,7 +431,8 @@ local function mainList()
         table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
         if selected > #ids then selected = math.max(1, #ids) end
         clear()
-        header(("Turtles  remote v%s"):format(version))
+        local group = settings.get("strip.group")
+        header(((group and group ~= "") and ("[" .. group .. "] ") or "") .. ("Turtles v%s"):format(version))
         if #ids == 0 then
             writeAt(1, 3, "No turtles found yet.")
             writeAt(1, 4, "R refreshes.")
@@ -422,7 +452,7 @@ local function mainList()
                 writeAt(1, row, "  " .. text)
             end
         end
-        writeAt(1, h, "R refresh U update Q quit", colors.lightGray)
+        writeAt(1, h, "R:ref G:grp U:upd Q:quit", colors.lightGray)
         local event, a, b, c = os.pullEvent()
         if event == "rednet_message" and c == PROTOCOL then
             remember(a, b)
@@ -441,6 +471,9 @@ local function mainList()
                 refresh()
             elseif a == keys.u then
                 updateRemote()
+            elseif a == keys.g then
+                changeGroup(false)
+                refresh()
             elseif a == keys.q then
                 clear()
                 return
@@ -449,4 +482,5 @@ local function mainList()
     end
 end
 
+if settings.get("strip.group") == nil then changeGroup(true) end
 mainList()

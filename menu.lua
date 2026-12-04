@@ -289,6 +289,20 @@ local settingsItems = {
         change = function(d) config.set("geoLength", math.max(0, config.get("geoLength") + d * 16)) end,
     },
     toggleItem("Fuel from chest", "fuelFromChest"),
+    {
+        label = function()
+            local group = config.get("group")
+            return ("%-15s %s"):format("Group", (group and group ~= "") and group or "public")
+        end,
+        keepRemote = true,
+        run = function()
+            print("Remote group (like a password).")
+            print("Remotes only see turtles of their group.")
+            print("Current: " .. tostring(config.get("group") or ""))
+            write("New group (empty = public): ")
+            config.set("group", read() or "")
+        end,
+    },
     { label = function() return "Reset to defaults" end, run = config.reset },
 }
 

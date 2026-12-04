@@ -3,7 +3,7 @@ local tools = dofile("/tools.lua")
 
 local comms = {}
 
-local PROTOCOL = config.protocol
+local PROTOCOL = config.protocolName()
 local MODEM_SLOT = config.get("modemSlot")
 local KNOWN = { status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
 
