@@ -274,6 +274,16 @@ local function startMining(id)
         extra.force = true
     end
     local ok, result = send(id, "start", extra)
+    if not ok and tostring(result):find("saved run") then
+        local choice = choose("Saved run exists", { "Resume it", "Start new run", "Cancel" })
+        if choice == 1 then
+            ok, result = send(id, "resume")
+        elseif choice == 2 then
+            ok, result = send(id, "start", { force = true })
+        else
+            return
+        end
+    end
     notify((ok and "OK: " or "Failed: ") .. tostring(result))
 end
 

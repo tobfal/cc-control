@@ -79,7 +79,8 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 | `pause` | | yes | |
 | `unload` | yes | yes | |
 | `update` | yes | yes | |
-| `refuel`, `reboot`, `discard` | yes | | |
+| `refuel` | yes | yes | |
+| `reboot`, `discard` | yes | | |
 | `move` | yes | | `dir` (up, down, forward, back, left, right), `count` |
 | `setpos` | yes | | `x`, `y`, `z`, `facing` |
 | `gotoy` | yes | | `value` |

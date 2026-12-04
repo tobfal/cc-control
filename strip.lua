@@ -733,6 +733,12 @@ checkIn = function()
             print("Received home command.")
         elseif command == "unload" then
             unload()
+        elseif command == "refuel" then
+            local before = turtle.getFuelLevel()
+            refuel(REFUEL_TARGET)
+            lastFetchFail = -math.huge
+            if not unlimited() and turtle.getFuelLevel() < REFUEL_TARGET then tryFetchFuel(REFUEL_TARGET) end
+            log.write("remote refuel %s -> %s", tostring(before), tostring(turtle.getFuelLevel()))
         end
     end
 end

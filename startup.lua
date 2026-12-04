@@ -49,9 +49,7 @@ if savedRun() then
             seconds = seconds - 1
             if seconds <= 0 then
                 shell.run("/strip", "resume")
-                print()
-                print("Press any key...")
-                os.pullEvent("key")
+                sleep(2)
                 break
             end
             timer = os.startTimer(1)

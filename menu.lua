@@ -25,7 +25,12 @@ end
 local function pause()
     print()
     print("Press any key...")
-    os.pullEvent("key")
+    if config.get("remoteIdle") and not idle.active() then idle.open() end
+    while true do
+        local event, a, b, c = os.pullEvent()
+        if event == "key" then return end
+        if event == "rednet_message" then idle.handle(a, b, c) end
+    end
 end
 
 local function writeAt(x, y, text, fg, bg)

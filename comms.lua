@@ -5,7 +5,7 @@ local comms = {}
 
 local PROTOCOL = config.protocol
 local MODEM_SLOT = config.get("modemSlot")
-local KNOWN = { status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true }
+local KNOWN = { status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
 
 local side
 local seen = {}
@@ -85,7 +85,7 @@ function comms.checkIn(getStatus)
             elseif command == "resume" then
                 paused = false
                 deadline = os.clock()
-            elseif command == "home" or command == "unload" or command == "stop" or command == "update" then
+            elseif command == "home" or command == "unload" or command == "stop" or command == "update" or command == "refuel" then
                 commands[#commands + 1] = command
                 paused = false
             end
