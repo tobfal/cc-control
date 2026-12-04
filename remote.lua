@@ -168,13 +168,15 @@ local function ask(prompt)
     return read()
 end
 
-local function choose(title, options, info, hint)
+local function choose(title, options, info, hint, onTick)
     local selected = 1
+    local timer = onTick and os.startTimer(3)
     while true do
         clear()
         header(title)
         local y = 2
-        for _, line in ipairs(info or {}) do
+        local lines = type(info) == "function" and info() or info or {}
+        for _, line in ipairs(lines) do
             writeAt(1, y, line, colors.lightGray)
             y = y + 1
         end
@@ -205,6 +207,9 @@ local function choose(title, options, info, hint)
             end
         elseif event == "rednet_message" and c == PROTOCOL then
             remember(a, b)
+        elseif event == "timer" and a == timer then
+            onTick()
+            timer = os.startTimer(3)
         end
     end
 end
@@ -323,16 +328,24 @@ local ACTIONS = {
 }
 
 local function turtleMenu(id)
-    while true do
-        local status = turtles[id] and turtles[id].status or {}
-        local info = {
-            summary(status),
+    local function info()
+        local entry = turtles[id]
+        local status = entry and entry.status or {}
+        local age = entry and math.floor(os.clock() - entry.seen) or 0
+        return {
+            ("%s  %ds ago"):format(summary(status), age),
             worldText(status.world),
             ("v%s %s"):format(tostring(status.version), tostring(status.pattern or status.mode or "")),
         }
+    end
+    local function poll()
+        rednet.send(id, { type = "command", command = "status", target = id }, PROTOCOL)
+    end
+    while true do
         local options = {}
         for _, action in ipairs(ACTIONS) do options[#options + 1] = action[1] end
-        local choice = choose(nameOf(id), options, info)
+        poll()
+        local choice = choose(nameOf(id), options, info, nil, poll)
         if not choice then return end
         ACTIONS[choice][2](id)
     end
