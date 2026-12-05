@@ -65,9 +65,13 @@ local function remember(id, message)
         local entry = turtles[id] or { history = {} }
         entry.status = message
         entry.seen = now()
+        local stats = message.stats or {}
         local last = entry.history[#entry.history]
+        if last and ((stats.ores or 0) < last.ores or (stats.moves or 0) < last.moves) then
+            entry.history = {}
+            last = nil
+        end
         if not last or now() - last.t >= SAMPLE_SECONDS then
-            local stats = message.stats or {}
             entry.history[#entry.history + 1] = {
                 t = now(),
                 fuel = type(message.fuel) == "number" and message.fuel or 0,
@@ -162,7 +166,7 @@ local function oreRate(history)
     local first, last = history[1], history[#history]
     local hours = (last.t - first.t) / 3600
     if hours <= 0 then return 0 end
-    return math.floor((last.ores - first.ores) / hours + 0.5)
+    return math.max(0, math.floor((last.ores - first.ores) / hours + 0.5))
 end
 
 local function drawCard(id, x, y, w, h)
