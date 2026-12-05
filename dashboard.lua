@@ -2,6 +2,7 @@ local BASE_PROTOCOL = "stripminer"
 local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 local HISTORY_SIZE = 540
 local SAMPLE_SECONDS = 20
+local RATE_SECONDS = 300
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 
 local PHASE_COLORS = {
@@ -72,13 +73,23 @@ local function remember(id, message)
             last = nil
         end
         if not last or now() - last.t >= SAMPLE_SECONDS then
-            entry.history[#entry.history + 1] = {
+            local sample = {
                 t = now(),
                 fuel = type(message.fuel) == "number" and message.fuel or 0,
                 ores = stats.ores or 0,
                 moves = stats.moves or 0,
                 z = message.position or 0,
+                rate = 0,
             }
+            local base
+            for i = #entry.history, 1, -1 do
+                base = entry.history[i]
+                if sample.t - base.t >= RATE_SECONDS then break end
+            end
+            if base and sample.t > base.t then
+                sample.rate = (sample.ores - base.ores) / ((sample.t - base.t) / 60)
+            end
+            entry.history[#entry.history + 1] = sample
             if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
         end
         turtles[id] = entry
@@ -186,9 +197,10 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
     end
     if #values == 0 then lo, hi = 0, 0 end
     if fromZero then lo = math.min(lo, 0) end
-    if hi - lo < 10 then
+    local minSpan = fromZero == "rate" and 1 or 10
+    if hi - lo < minSpan then
         if fromZero then
-            hi = lo + 10
+            hi = lo + minSpan
         else
             local mid = (hi + lo) / 2
             lo, hi = mid - 5, mid + 5
@@ -228,8 +240,12 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
             win.blit(table.concat(chars), table.concat(fgs), table.concat(bgs))
         end
     end
-    local head = ("%s %d"):format(title, current)
-    local range = ("%d..%d"):format(math.floor(lo), math.floor(hi))
+    local function number(value)
+        if value == math.floor(value) or math.abs(value) >= 100 then return ("%d"):format(math.floor(value + 0.5)) end
+        return ("%.1f"):format(value)
+    end
+    local head = ("%s %s"):format(title, number(current))
+    local range = number(lo) .. ".." .. number(hi)
     text(x, y, head, colors.white, colors.black)
     if #history >= 2 then
         local seconds = history[#history].t - history[first].t
@@ -239,11 +255,8 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
 end
 
 local function oreRate(history)
-    if #history < 2 then return 0 end
-    local first, last = history[1], history[#history]
-    local hours = (last.t - first.t) / 3600
-    if hours <= 0 then return 0 end
-    return math.max(0, math.floor((last.ores - first.ores) / hours + 0.5))
+    local last = history[#history]
+    return last and last.rate or 0
 end
 
 local function drawCard(id, x, y, w, h)
@@ -264,7 +277,7 @@ local function drawCard(id, x, y, w, h)
     text(x + w - #fuelText - 1, y + 1, fuelText, colors.white)
     text(x + 1, y + 2, worldText(status.world), colors.white)
     text(x + 1, y + 3, ("Ores %d  Scans %d  Unl %d"):format(stats.ores or 0, stats.scans or 0, stats.unloads or 0), colors.white)
-    text(x + 1, y + 4, ("Moves %d  %d/h ores"):format(stats.moves or 0, oreRate(entry.history)), colors.white)
+    text(x + 1, y + 4, ("Moves %d  %.1f ores/min"):format(stats.moves or 0, oreRate(entry.history)), colors.white)
     text(x + 1, y + 5, ("v%s  run %dm  seen %s"):format(tostring(status.version), stats.minutes or 0, age(entry)), colors.lightGray)
     if h >= 9 then graph(x + 1, y + 6, w - 2, h - 6, entry.history, "fuel", colors.orange, "Fuel") end
     buttons[#buttons + 1] = { x1 = x, y1 = y, x2 = x + w - 1, y2 = y + h - 1, action = function() selected = id end }
@@ -340,7 +353,7 @@ local function drawDetail(id)
     local graphW = mw - graphX
     local graphH = math.max(4, math.floor((mh - 5) / 3) - 1)
     graph(graphX, 3, graphW, graphH, entry.history, "fuel", colors.orange, "Fuel")
-    graph(graphX, 4 + graphH, graphW, graphH, entry.history, "ores", colors.lime, "Ores", true)
+    graph(graphX, 4 + graphH, graphW, graphH, entry.history, "rate", colors.lime, "Ores/min", "rate")
     graph(graphX, 5 + 2 * graphH, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance", true)
     button(mw - 7, 2, "Back", colors.lightGray, function() selected = nil end)
 end
