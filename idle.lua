@@ -290,6 +290,11 @@ function handlers.update(id)
     os.reboot()
 end
 
+function handlers.log(id)
+    local ok, code = dofile("/log.lua").upload()
+    reply(id, "log", ok, ok and ("log uploaded, pastebin code " .. code) or code)
+end
+
 function handlers.reboot(id)
     reply(id, "reboot", true, "rebooting")
     sleep(1)

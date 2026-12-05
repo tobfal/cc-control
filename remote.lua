@@ -105,7 +105,8 @@ local function summary(status)
     return ("%s f%s"):format(phase, tostring(status.fuel))
 end
 
-local LONG_COMMANDS = { move = 120, gotoy = 300, update = 30, unload = 30 }
+local ALWAYS_WAIT = { log = true }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30 }
 
 local function send(id, command, extra)
     local message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) }
@@ -135,7 +136,7 @@ local function send(id, command, extra)
         end
         return false, "turtle does not know " .. command
     end
-    if turtles[id] and turtles[id].status.phase ~= "idle" then
+    if turtles[id] and turtles[id].status.phase ~= "idle" and not ALWAYS_WAIT[command] then
         return true, "received, the turtle acts on it now"
     end
     local found
@@ -343,6 +344,7 @@ local ACTIONS = {
     end },
     { "Discard saved run", function(id) simple(id, "discard") end },
     { "Update turtle", function(id) simple(id, "update") end },
+    { "Upload log", function(id) simple(id, "log") end },
     { "Reboot turtle", function(id) simple(id, "reboot") end },
     { "Refresh status", function(id) send(id, "status") end },
 }

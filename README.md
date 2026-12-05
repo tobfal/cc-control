@@ -58,7 +58,7 @@ Install the remote on a pocket computer or computer with a wireless or ender mod
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 remote
 ```
 
-It lists every turtle in range with name, phase, fuel and position. Pick one with the arrow keys to start, stop, send home, resume, pause, unload, refuel, move it (up/down/forward/back/turn with a count), set its position, send it to a Y level, change settings, rename it, discard a saved run, update or reboot it. R refreshes the list, G changes the group, U updates the remote itself, Q quits.
+It lists every turtle in range with name, phase, fuel and position. Pick one with the arrow keys to start, stop, send home, resume, pause, unload, refuel, move it (up/down/forward/back/turn with a count), set its position, send it to a Y level, change settings, rename it, discard a saved run, upload its log to pastebin, update or reboot it. R refreshes the list, G changes the group, U updates the remote itself, Q quits.
 
 While a turtle is idle in its menu it keeps the modem equipped instead of the pickaxe (the chunk controller stays) and answers right away. While mining it only listens during its check-ins every `commInterval` moves, so the remote resends a command until the turtle confirms it. `stop` leaves the turtle where it is with the run saved, `home` brings it back, `update` stops, updates, reboots and then continues the run on its own.
 
@@ -85,6 +85,7 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 | `unload` | yes | yes | |
 | `update` | yes | yes | |
 | `refuel` | yes | yes | |
+| `log` | yes | yes | uploads miner.log, miner.log.old and diag.log to pastebin and answers with the code |
 | `reboot`, `discard` | yes | | |
 | `move` | yes | | `dir` (up, down, forward, back, left, right), `count` |
 | `setpos` | yes | | `x`, `y`, `z`, `facing` |

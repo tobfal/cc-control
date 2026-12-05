@@ -24,4 +24,39 @@ function log.write(format, ...)
     file.close()
 end
 
+function log.upload()
+    if not http then return false, "http is disabled" end
+    local out = fs.open("/upload.log", "w")
+    if not out then return false, "cannot write /upload.log" end
+    local any = false
+    for _, path in ipairs({ PATH .. ".old", PATH, "/diag.log" }) do
+        if fs.exists(path) then
+            local file = fs.open(path, "r")
+            if file then
+                out.writeLine("===== " .. path .. " =====")
+                out.write(file.readAll())
+                file.close()
+                any = true
+            end
+        end
+    end
+    out.close()
+    if not any then return false, "no log yet" end
+    local printed = {}
+    local function capture(...)
+        local values = table.pack(...)
+        for i = 1, values.n do printed[#printed + 1] = tostring(values[i]) end
+    end
+    local env = {
+        print = capture, write = capture, printError = capture,
+        shell = { resolve = function(path) return path end, getRunningProgram = function() return "pastebin" end },
+    }
+    os.run(env, "/rom/programs/http/pastebin.lua", "put", "/upload.log")
+    fs.delete("/upload.log")
+    local text = table.concat(printed, " ")
+    local code = text:match("pastebin%.com/(%w+)")
+    if not code then return false, "upload failed: " .. text end
+    return true, code
+end
+
 return log
