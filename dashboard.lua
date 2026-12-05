@@ -206,7 +206,6 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
         if index then heights[px] = math.max(1, math.floor((values[index] - lo) / (hi - lo) * ph + 0.5)) end
     end
     local on, off = blitColor(color), blitColor(colors.black)
-    local gridColor = blitColor(colors.gray)
     for row = 0, rows - 1 do
         local chars, fgs, bgs = {}, {}, {}
         for col = 0, w - 1 do
@@ -224,18 +223,11 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
             for i = 1, 5 do
                 if pixels[i] ~= invert then code = code + weights[i] end
             end
-            local empty = code == 128 and not invert
             local fg, bg = on, off
             if invert then fg, bg = off, on end
-            if empty and row % 2 == 1 and col % 4 == 0 then
-                chars[#chars + 1] = string.char(140)
-                fgs[#fgs + 1] = gridColor
-                bgs[#bgs + 1] = off
-            else
-                chars[#chars + 1] = string.char(code)
-                fgs[#fgs + 1] = fg
-                bgs[#bgs + 1] = bg
-            end
+            chars[#chars + 1] = string.char(code)
+            fgs[#fgs + 1] = fg
+            bgs[#bgs + 1] = bg
         end
         if plotY + row <= mh then
             win.setCursorPos(x, plotY + row)
