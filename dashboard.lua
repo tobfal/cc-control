@@ -85,6 +85,26 @@ local function remember(id, message)
     end
 end
 
+local DATA_FILE = "/dashboard.dat"
+
+local function saveData()
+    local file = fs.open(DATA_FILE, "w")
+    if not file then return end
+    file.write(textutils.serialize({ group = settings.get("strip.group"), turtles = turtles }, { compact = true }))
+    file.close()
+end
+
+local function loadData()
+    if not fs.exists(DATA_FILE) then return end
+    local file = fs.open(DATA_FILE, "r")
+    if not file then return end
+    local data = textutils.unserialize(file.readAll())
+    file.close()
+    if type(data) == "table" and data.group == settings.get("strip.group") and type(data.turtles) == "table" then
+        turtles = data.turtles
+    end
+end
+
 local function nameOf(id)
     local entry = turtles[id]
     return (entry and entry.status.label) or ("#" .. id)
@@ -175,9 +195,15 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
         end
     end
     local heights = {}
-    local offset = pw - #values
-    for i, value in ipairs(values) do
-        heights[offset + i] = math.max(1, math.floor((value - lo) / (hi - lo) * ph + 0.5))
+    local count = #values
+    for px = 1, pw do
+        local index
+        if count >= pw then
+            index = px
+        elseif count > 0 then
+            index = 1 + math.floor((px - 1) * (count - 1) / math.max(1, pw - 1) + 0.5)
+        end
+        if index then heights[px] = math.max(1, math.floor((values[index] - lo) / (hi - lo) * ph + 0.5)) end
     end
     local on, off = blitColor(color), blitColor(colors.black)
     local gridColor = blitColor(colors.gray)
@@ -346,8 +372,10 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
 end
 
+loadData()
 poll()
 local pollTimer = os.startTimer(5)
+local polls = 0
 draw()
 while true do
     local event, a, b, c = os.pullEvent()
@@ -357,6 +385,8 @@ while true do
     elseif event == "timer" and a == pollTimer then
         poll()
         pollTimer = os.startTimer(5)
+        polls = polls + 1
+        if polls % 12 == 0 then saveData() end
         draw()
     elseif event == "monitor_touch" then
         for i = #buttons, 1, -1 do
@@ -372,6 +402,7 @@ while true do
         win.reposition(1, 1, mw, mh)
         draw()
     elseif event == "key" and a == keys.q then
+        saveData()
         win.setVisible(true)
         monitor.setBackgroundColor(colors.black)
         monitor.clear()
@@ -384,6 +415,7 @@ while true do
         settings.set("strip.group", read() or "")
         settings.save()
         turtles = {}
+        saveData()
         poll()
         draw()
     end
