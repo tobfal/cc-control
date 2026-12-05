@@ -100,7 +100,7 @@ A computer with an advanced monitor (bigger is better) and a wireless or ender m
 wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 dashboard
 ```
 
-The overview has one card per turtle with a colored status badge, fuel bar, position, ores, scans, unloads, moves, ores per hour, runtime, version, when it last reported and a small fuel graph. Tap a card on the monitor to open its detail view with larger graphs for fuel, ores and distance over time. The dashboard only displays; control the turtles with the remote. History is kept while the dashboard runs (a sample every 20 seconds, the last hour). Q on the computer quits, G changes the group.
+The overview has one card per turtle with a colored status badge, fuel bar, position, ores, scans, unloads, moves, ores per hour, runtime, version, when it last reported and a small fuel graph. Tap a card on the monitor to open its detail view with larger graphs for fuel, ores and distance over time. The dashboard only displays; control the turtles with the remote. History is kept while the dashboard runs (a sample every 20 seconds, the last 3 hours). Graphs use the 2x3 pixel characters of CC, so they have twice the horizontal and three times the vertical resolution of plain text. Q on the computer quits, G changes the group.
 
 ## Logs and diagnostics
 
