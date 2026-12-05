@@ -292,6 +292,20 @@ local settingsItems = {
     toggleItem("Fuel from chest", "fuelFromChest"),
     {
         label = function()
+            local value = config.get("targets")
+            return ("%-15s %s"):format("Target ores", value == "" and "all" or value):sub(1, w - 4)
+        end,
+        keepRemote = true,
+        run = function()
+            local current = config.targetSet(config.get("targets")) or {}
+            local selected = config.pickOres(current, config.loadSeenOres(), function(event, a, b, c)
+                if event == "rednet_message" then idle.handle(a, b, c) end
+            end)
+            if selected then config.set("targets", config.targetText(selected)) end
+        end,
+    },
+    {
+        label = function()
             local group = config.get("group")
             return ("%-15s %s"):format("Group", (group and group ~= "") and group or "public")
         end,

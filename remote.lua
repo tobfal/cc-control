@@ -105,7 +105,7 @@ local function summary(status)
     return ("%s f%s"):format(phase, tostring(status.fuel))
 end
 
-local ALWAYS_WAIT = { log = true }
+local ALWAYS_WAIT = { log = true, ores = true }
 local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30 }
 
 local function send(id, command, extra)
@@ -151,7 +151,7 @@ local function send(id, command, extra)
             return true
         end
     end)
-    if found then return found.ok, found.message end
+    if found then return found.ok, found.message, found end
     return true, "received"
 end
 
@@ -250,8 +250,28 @@ local SETTINGS = {
     { key = "refuelTarget", label = "refuel to" },
     { key = "minFuel", label = "min fuel" },
     { key = "commInterval", label = "check-in every N moves" },
+    { key = "targets", label = "target ores", picker = true },
     { key = "group", label = "group (password)" },
 }
+
+local function loadConfig()
+    local ok, config = pcall(dofile, "/config.lua")
+    if ok and type(config) == "table" and config.pickOres then return config end
+    return nil
+end
+
+local function orePicker(id)
+    local config = loadConfig()
+    if not config then return notify("Update the remote first (U).") end
+    local ok, result, data = send(id, "ores")
+    if not ok or type(data) ~= "table" then return notify("Failed: " .. tostring(result)) end
+    local selected = config.pickOres(config.targetSet(data.targets) or {}, data.ores, function(event, a, b, c)
+        if event == "rednet_message" and c == PROTOCOL then remember(a, b) end
+    end)
+    if not selected then return end
+    local sent, answer = send(id, "set", { key = "targets", value = config.targetText(selected) })
+    notify((sent and "OK: " or "Failed: ") .. tostring(answer))
+end
 
 local function settingsMenu(id)
     local options = {}
@@ -259,6 +279,7 @@ local function settingsMenu(id)
     local choice = choose("Setting", options)
     if not choice then return end
     local entry = SETTINGS[choice]
+    if entry.picker then return orePicker(id) end
     local text = ask(entry.label)
     if not text or text == "" then return end
     local ok, result = send(id, "set", { key = entry.key, value = parseValue(text) })

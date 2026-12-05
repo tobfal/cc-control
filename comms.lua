@@ -5,7 +5,7 @@ local comms = {}
 
 local PROTOCOL = config.protocolName()
 local MODEM_SLOT = config.get("modemSlot")
-local KNOWN = { log = true, status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
+local KNOWN = { ores = true, log = true, status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
 
 local side
 local seen = {}
@@ -79,6 +79,9 @@ function comms.checkIn(getStatus)
             rednet.send(id, { type = "ack", id = os.getComputerID(), command = command, ok = KNOWN[command] == true }, PROTOCOL)
             if command == "status" then
                 rednet.send(id, getStatus(paused and "paused" or nil), PROTOCOL)
+            elseif command == "ores" then
+                rednet.send(id, { type = "result", id = os.getComputerID(), command = "ores", ok = true, message = "ore list",
+                    ores = config.loadSeenOres(), targets = config.get("targets") }, PROTOCOL)
             elseif command == "log" then
                 local ok, code = dofile("/log.lua").upload()
                 rednet.send(id, { type = "result", id = os.getComputerID(), command = "log", ok = ok,

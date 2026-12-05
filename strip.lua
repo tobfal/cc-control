@@ -30,6 +30,7 @@ local SCANNER_SLOT = config.get("scannerSlot")
 local SCAN_RADIUS = config.get("scanRadius")
 local SCAN_INTERVAL = config.get("scanInterval")
 local SCAN_BUDGET = config.get("scanBudget")
+local TARGETS = config.targetSet(config.get("targets"))
 local hasScanner = config.get("geoScan") and slots.isScanner(turtle.getItemDetail(SCANNER_SLOT))
 local FUEL_FROM_CHEST = config.get("fuelFromChest")
 local PERIPHERAL_SIDES = { up = "top", down = "bottom", front = "front" }
@@ -693,8 +694,14 @@ local function geoScan()
 
     local x0, y0, z0 = nav.x(), nav.y(), nav.z()
     local targets = {}
+    local seenOres = config.loadSeenOres()
     for _, block in ipairs(blocks) do
-        if isOreEntry(block) and (block.x ~= 0 or block.y ~= 0 or block.z ~= 0) then
+        local ore = isOreEntry(block)
+        if ore then
+            local base = config.oreBase(block.name)
+            seenOres[base] = (seenOres[base] or 0) + 1
+        end
+        if ore and (not TARGETS or TARGETS[config.oreBase(block.name)]) and (block.x ~= 0 or block.y ~= 0 or block.z ~= 0) then
             local dx, dz = worldToNav(job.worldRot, block.x, block.z)
             local tx, ty, tz = x0 + dx, y0 + block.y, z0 + dz
             if math.abs(ty) <= Y_RANGE and not inTunnelPlan(tx, ty, tz) then
@@ -702,7 +709,9 @@ local function geoScan()
             end
         end
     end
-    log.write("scan at %d,%d,%d: %d blocks, %d ore targets", x0, y0, z0, #blocks, #targets)
+    config.saveSeenOres(seenOres)
+    log.write("scan at %d,%d,%d: %d blocks, %d ore targets%s", x0, y0, z0, #blocks, #targets,
+        TARGETS and (" (" .. config.get("targets") .. ")") or "")
     if #targets == 0 then return end
 
     local facing = nav.facing()
@@ -756,6 +765,7 @@ local function status(override)
         freeSlots = freeSlots(),
         chest = hasChest(),
         scanner = hasScanner and true or false,
+        targets = config.get("targets"),
         world = pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing()),
         stats = {
             moves = stats.moves,

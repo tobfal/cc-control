@@ -22,7 +22,7 @@ local SETTABLE = {
     pattern = "string", geoLength = "number", branches = "number", length = "number",
     spacing = "number", minFuel = "number", refuelTarget = "number", commInterval = "number",
     dropTrash = "boolean", veinMine = "boolean", geoScan = "boolean", fuelFromChest = "boolean",
-    group = "string", yRange = "number",
+    group = "string", yRange = "number", targets = "string",
 }
 
 function idle.active()
@@ -88,11 +88,14 @@ local function status()
         chest = slots.isChest(turtle.getItemDetail(config.get("chestSlot"))),
         modem = true,
         scanner = slots.isScanner(turtle.getItemDetail(config.get("scannerSlot"))),
+        targets = config.get("targets"),
     }
 end
 
-local function reply(id, command, ok, message)
-    rednet.send(id, { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }, proto())
+local function reply(id, command, ok, message, extra)
+    local data = { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }
+    for k, v in pairs(extra or {}) do data[k] = v end
+    rednet.send(id, data, proto())
 end
 
 local MOVES = {
@@ -184,6 +187,11 @@ function handlers.set(id, message)
     end
     if message.key == "pattern" and message.value ~= "line" and message.value ~= "strip" then
         return reply(id, "set", false, "pattern must be line or strip")
+    end
+    if message.key == "targets" then
+        config.set("targets", config.targetText(config.targetSet(message.value)))
+        local value = config.get("targets")
+        return reply(id, "set", true, "target ores: " .. (value == "" and "all" or value))
     end
     if message.key == "group" then
         reply(id, "set", true, "group set to '" .. message.value .. "', the turtle now only answers that group")
@@ -288,6 +296,10 @@ function handlers.update(id)
     reply(id, "update", true, "updated to v" .. tostring(fresh.version) .. ", rebooting")
     sleep(1)
     os.reboot()
+end
+
+function handlers.ores(id)
+    reply(id, "ores", true, "ore list", { ores = config.loadSeenOres(), targets = config.get("targets") })
 end
 
 function handlers.log(id)
