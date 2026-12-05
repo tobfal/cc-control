@@ -1,6 +1,6 @@
 local BASE_PROTOCOL = "stripminer"
 local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
-local HISTORY_SIZE = 180
+local HISTORY_SIZE = 540
 local SAMPLE_SECONDS = 20
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 
@@ -140,25 +140,90 @@ local function worldText(world)
     return ("%d %d %d %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
 end
 
-local function graph(x, y, w, h, history, field, color, title)
+local function blitColor(color)
+    return colors.toBlit(color)
+end
+
+local function spanText(seconds)
+    if seconds < 120 then return math.floor(seconds) .. "s" end
+    if seconds < 7200 then return math.floor(seconds / 60) .. "m" end
+    return ("%.1fh"):format(seconds / 3600)
+end
+
+local function graph(x, y, w, h, history, field, color, title, fromZero)
     fill(x, y, w, h, colors.black)
+    if w < 2 or h < 2 then return end
+    local plotY, rows = y + 1, h - 1
+    local pw, ph = w * 2, rows * 3
+    local first = math.max(1, #history - pw + 1)
     local values = {}
-    local first = math.max(1, #history - w + 1)
     for i = first, #history do values[#values + 1] = history[i][field] or 0 end
-    local maxValue, minValue = 0, math.huge
-    for _, value in ipairs(values) do
-        maxValue = math.max(maxValue, value)
-        minValue = math.min(minValue, value)
-    end
-    if #values == 0 then minValue = 0 end
-    local span = math.max(1, maxValue - math.min(minValue, 0))
-    local plotH = h - 1
-    for i, value in ipairs(values) do
-        local height = math.floor((value - math.min(minValue, 0)) / span * plotH + 0.5)
-        if height > 0 then fill(x + i - 1, y + h - height, 1, height, color) end
-    end
     local current = values[#values] or 0
-    text(x, y, ("%s %d (max %d)"):format(title, current, maxValue), colors.white, colors.black)
+    local lo, hi = math.huge, -math.huge
+    for _, value in ipairs(values) do
+        lo = math.min(lo, value)
+        hi = math.max(hi, value)
+    end
+    if #values == 0 then lo, hi = 0, 0 end
+    if fromZero then lo = math.min(lo, 0) end
+    if hi - lo < 10 then
+        if fromZero then
+            hi = lo + 10
+        else
+            local mid = (hi + lo) / 2
+            lo, hi = mid - 5, mid + 5
+        end
+    end
+    local heights = {}
+    local offset = pw - #values
+    for i, value in ipairs(values) do
+        heights[offset + i] = math.max(1, math.floor((value - lo) / (hi - lo) * ph + 0.5))
+    end
+    local on, off = blitColor(color), blitColor(colors.black)
+    local gridColor = blitColor(colors.gray)
+    for row = 0, rows - 1 do
+        local chars, fgs, bgs = {}, {}, {}
+        for col = 0, w - 1 do
+            local pixels = {}
+            for py = 0, 2 do
+                local fromBottom = ph - (row * 3 + py)
+                for px = 0, 1 do
+                    local height = heights[col * 2 + px + 1] or 0
+                    pixels[#pixels + 1] = height >= fromBottom
+                end
+            end
+            local invert = pixels[6]
+            local code = 128
+            local weights = { 1, 2, 4, 8, 16 }
+            for i = 1, 5 do
+                if pixels[i] ~= invert then code = code + weights[i] end
+            end
+            local empty = code == 128 and not invert
+            local fg, bg = on, off
+            if invert then fg, bg = off, on end
+            if empty and row % 2 == 1 and col % 4 == 0 then
+                chars[#chars + 1] = string.char(140)
+                fgs[#fgs + 1] = gridColor
+                bgs[#bgs + 1] = off
+            else
+                chars[#chars + 1] = string.char(code)
+                fgs[#fgs + 1] = fg
+                bgs[#bgs + 1] = bg
+            end
+        end
+        if plotY + row <= mh then
+            win.setCursorPos(x, plotY + row)
+            win.blit(table.concat(chars), table.concat(fgs), table.concat(bgs))
+        end
+    end
+    local head = ("%s %d"):format(title, current)
+    local range = ("%d..%d"):format(math.floor(lo), math.floor(hi))
+    text(x, y, head, colors.white, colors.black)
+    if #history >= 2 then
+        local seconds = history[#history].t - history[first].t
+        local right = range .. "  last " .. spanText(seconds)
+        if #head + #right + 2 <= w then text(x + w - #right, y, right, colors.lightGray, colors.black) end
+    end
 end
 
 local function oreRate(history)
@@ -189,7 +254,7 @@ local function drawCard(id, x, y, w, h)
     text(x + 1, y + 3, ("Ores %d  Scans %d  Unl %d"):format(stats.ores or 0, stats.scans or 0, stats.unloads or 0), colors.white)
     text(x + 1, y + 4, ("Moves %d  %d/h ores"):format(stats.moves or 0, oreRate(entry.history)), colors.white)
     text(x + 1, y + 5, ("v%s  run %dm  seen %s"):format(tostring(status.version), stats.minutes or 0, age(entry)), colors.lightGray)
-    if h >= 9 then graph(x + 1, y + 6, w - 2, h - 6, entry.history, "fuel", colors.orange, "fuel") end
+    if h >= 9 then graph(x + 1, y + 6, w - 2, h - 6, entry.history, "fuel", colors.orange, "Fuel") end
     buttons[#buttons + 1] = { x1 = x, y1 = y, x2 = x + w - 1, y2 = y + h - 1, action = function() selected = id end }
 end
 
@@ -221,7 +286,7 @@ local function drawOverview()
     local rowsNeeded = math.ceil(#ids / columns)
     local space = mh - 3
     local cardH = math.floor(space / rowsNeeded) - 1
-    cardH = math.max(6, math.min(14, cardH))
+    cardH = math.max(6, math.min(24, cardH))
     local hidden = 0
     for i, id in ipairs(ids) do
         local col = (i - 1) % columns
@@ -263,8 +328,8 @@ local function drawDetail(id)
     local graphW = mw - graphX
     local graphH = math.max(4, math.floor((mh - 5) / 3) - 1)
     graph(graphX, 3, graphW, graphH, entry.history, "fuel", colors.orange, "Fuel")
-    graph(graphX, 4 + graphH, graphW, graphH, entry.history, "ores", colors.lime, "Ores")
-    graph(graphX, 5 + 2 * graphH, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance")
+    graph(graphX, 4 + graphH, graphW, graphH, entry.history, "ores", colors.lime, "Ores", true)
+    graph(graphX, 5 + 2 * graphH, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance", true)
     button(mw - 7, 2, "Back", colors.lightGray, function() selected = nil end)
 end
 
