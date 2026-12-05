@@ -195,15 +195,9 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
         end
     end
     local heights = {}
-    local count = #values
-    for px = 1, pw do
-        local index
-        if count >= pw then
-            index = px
-        elseif count > 0 then
-            index = 1 + math.floor((px - 1) * (count - 1) / math.max(1, pw - 1) + 0.5)
-        end
-        if index then heights[px] = math.max(1, math.floor((values[index] - lo) / (hi - lo) * ph + 0.5)) end
+    local offset = pw - #values
+    for i, value in ipairs(values) do
+        heights[offset + i] = math.max(1, math.floor((value - lo) / (hi - lo) * ph + 0.5))
     end
     local on, off = blitColor(color), blitColor(colors.black)
     for row = 0, rows - 1 do
