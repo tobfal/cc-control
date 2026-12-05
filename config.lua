@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.7.0"
+config.version = "1.7.1"
 
 config.defaults = {
     branches = 10,
@@ -46,6 +46,7 @@ config.trash = {
     ["minecraft:granite"] = true,
     ["minecraft:calcite"] = true,
     ["minecraft:netherrack"] = true,
+    ["minecraft:end_stone"] = true,
 }
 
 config.extraOres = {
