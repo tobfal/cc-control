@@ -58,8 +58,6 @@ local win = window.create(monitor, 1, 1, mw, mh, false)
 local turtles = {}
 local selected
 local buttons = {}
-local pending
-local toast, toastUntil = nil, 0
 
 local function remember(id, message)
     if type(message) ~= "table" then return end
@@ -80,31 +78,12 @@ local function remember(id, message)
             if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
         end
         turtles[id] = entry
-    elseif message.type == "ack" and pending and pending.id == id and message.command == pending.message.command then
-        pending.acked = true
-        toast = ("%s: %s %s"):format(pending.name, message.command, message.ok and "received" or "not possible now")
-        toastUntil = now() + 6
-    elseif message.type == "result" and pending and pending.id == id then
-        toast = ("%s: %s"):format(pending.name, tostring(message.message))
-        toastUntil = now() + 8
-        pending = nil
     end
 end
 
 local function nameOf(id)
     local entry = turtles[id]
     return (entry and entry.status.label) or ("#" .. id)
-end
-
-local function send(id, command)
-    pending = {
-        id = id,
-        name = nameOf(id),
-        message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
-        deadline = now() + 180,
-    }
-    toast = ("%s: sending %s..."):format(pending.name, command)
-    toastUntil = now() + 180
 end
 
 local function fill(x, y, w, h, bg)
@@ -219,13 +198,6 @@ local function drawHeader(title)
     text(mw - #right, 1, right, colors.white, colors.blue)
 end
 
-local function drawToast()
-    if toast and now() < toastUntil then
-        fill(1, mh, mw, 1, colors.gray)
-        text(2, mh, toast, colors.white, colors.gray)
-    end
-end
-
 local function sortedIds()
     local ids = {}
     for id in pairs(turtles) do ids[#ids + 1] = id end
@@ -289,17 +261,6 @@ local function drawDetail(id)
     graph(graphX, 3, graphW, graphH, entry.history, "fuel", colors.orange, "Fuel")
     graph(graphX, 4 + graphH, graphW, graphH, entry.history, "ores", colors.lime, "Ores")
     graph(graphX, 5 + 2 * graphH, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance")
-    local bx, by = 1, mh - 2
-    for _, action in ipairs({
-        { "Stop", colors.red, "stop" }, { "Home", colors.orange, "home" }, { "Resume", colors.lime, "resume" },
-        { "Pause", colors.yellow, "pause" }, { "Refuel", colors.orange, "refuel" }, { "Unload", colors.lightBlue, "unload" },
-        { "Update", colors.purple, "update" }, { "Start", colors.green, "start" },
-    }) do
-        if bx + #action[1] + 2 > mw then
-            bx, by = 1, by + 1
-        end
-        bx = button(bx, by, action[1], action[2], function() send(id, action[3]) end)
-    end
     button(mw - 7, 2, "Back", colors.lightGray, function() selected = nil end)
 end
 
@@ -309,7 +270,6 @@ local function draw()
     win.setBackgroundColor(colors.black)
     win.clear()
     if selected then drawDetail(selected) else drawOverview() end
-    drawToast()
     win.setVisible(true)
 end
 
@@ -317,23 +277,8 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
 end
 
-local function tick()
-    if pending then
-        if now() > pending.deadline then
-            toast = pending.name .. ": no answer"
-            toastUntil = now() + 6
-            pending = nil
-        elseif not pending.acked then
-            rednet.send(pending.id, pending.message, protocol())
-        elseif now() > pending.deadline - 170 then
-            pending = nil
-        end
-    end
-end
-
 poll()
 local pollTimer = os.startTimer(5)
-local tickTimer = os.startTimer(0.5)
 draw()
 while true do
     local event, a, b, c = os.pullEvent()
@@ -344,9 +289,6 @@ while true do
         poll()
         pollTimer = os.startTimer(5)
         draw()
-    elseif event == "timer" and a == tickTimer then
-        tick()
-        tickTimer = os.startTimer(0.5)
     elseif event == "monitor_touch" then
         for i = #buttons, 1, -1 do
             local btn = buttons[i]
