@@ -129,7 +129,7 @@ It asks for the group on first start (the same group as your remote and display)
 
 ### Safety
 
-Every half second the computer checks the reactor and SCRAMs it as soon as one of these limits is hit. All limits can be changed on the computer (L) or with the remote ("Safety limits").
+About five times a second the computer reads all values (in parallel, the time it takes is shown as "read" on its screen) and checks the reactor and SCRAMs it as soon as one of these limits is hit. All limits can be changed on the computer (L) or with the remote ("Safety limits").
 
 | Limit | Default | Restarts when |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ S start, X stop, B burn rate, A auto restart on/off, L limits, N name, G group, 
 
 Reactors show up at the top of the remote's list with state, temperature, burn rate, turbine energy and production. The reactor menu has start, SCRAM / stop, burn rate, auto restart, safety limits, events, rename, update and reboot.
 
-Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every 2 seconds. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`.
+Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every half second and right after every command. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`.
 
 Energy values are shown in FE. If they are 2.5 times off compared to the turbine GUI, the conversion in `toFE` in `reactor.lua` needs adjusting.
 

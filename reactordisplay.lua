@@ -450,6 +450,7 @@ while true do
     local event, a, b, c = os.pullEvent()
     if event == "rednet_message" and c == protocol() then
         remember(a, b)
+        if type(b) == "table" and b.type == "status" and (current() == a) then draw() end
     elseif event == "timer" and a == tickTimer then
         tickTimer = os.startTimer(1)
         ticks = ticks + 1

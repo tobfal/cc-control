@@ -2,8 +2,8 @@ local BASE_PROTOCOL = "reactor"
 local PREFIX = "reactor."
 local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
 local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
-local TICK_SECONDS = 0.5
-local STATUS_SECONDS = 2
+local TICK_SECONDS = 0.2
+local STATUS_SECONDS = 0.5
 local RESCAN_SECONDS = 5
 local MAX_EVENTS = 40
 local SENT_EVENTS = 12
@@ -217,49 +217,56 @@ local function toFE(value)
     return value
 end
 
+local FIELDS = {
+    { "reactor", "active", "getStatus" },
+    { "reactor", "temp", "getTemperature" },
+    { "reactor", "damage", "getDamagePercent" },
+    { "reactor", "burn", "getBurnRate" },
+    { "reactor", "actual", "getActualBurnRate" },
+    { "reactor", "maxBurn", "getMaxBurnRate" },
+    { "reactor", "heating", "getHeatingRate" },
+    { "reactor", "fuel", "getFuelFilledPercentage" },
+    { "reactor", "coolant", "getCoolantFilledPercentage" },
+    { "reactor", "heated", "getHeatedCoolantFilledPercentage" },
+    { "reactor", "waste", "getWasteFilledPercentage" },
+    { "reactor", "forceDisabled", "isForceDisabled" },
+    { "boiler", "boil", "getBoilRate" },
+    { "boiler", "maxBoil", "getMaxBoilRate" },
+    { "boiler", "temp", "getTemperature" },
+    { "boiler", "water", "getWaterFilledPercentage" },
+    { "boiler", "steam", "getSteamFilledPercentage" },
+    { "boiler", "heated", "getHeatedCoolantFilledPercentage" },
+    { "boiler", "cooled", "getCooledCoolantFilledPercentage" },
+    { "turbine", "production", "getProductionRate", toFE },
+    { "turbine", "maxProduction", "getMaxProduction", toFE },
+    { "turbine", "flow", "getFlowRate" },
+    { "turbine", "maxFlow", "getMaxFlowRate" },
+    { "turbine", "energy", "getEnergyFilledPercentage" },
+    { "turbine", "stored", "getEnergy", toFE },
+    { "turbine", "capacity", "getMaxEnergy", toFE },
+    { "turbine", "steam", "getSteamFilledPercentage" },
+}
+
 local function sample()
-    local r, b, t = devices.reactor, devices.boiler, devices.turbine
-    local active = call(r, "getStatus")
-    local boil = call(b, "getBoilRate")
-    local production = call(t, "getProductionRate")
-    return {
-        reactor = {
-            online = active ~= nil,
-            active = active == true,
-            temp = call(r, "getTemperature"),
-            damage = call(r, "getDamagePercent"),
-            burn = call(r, "getBurnRate"),
-            actual = call(r, "getActualBurnRate"),
-            maxBurn = call(r, "getMaxBurnRate"),
-            heating = call(r, "getHeatingRate"),
-            fuel = call(r, "getFuelFilledPercentage"),
-            coolant = call(r, "getCoolantFilledPercentage"),
-            heated = call(r, "getHeatedCoolantFilledPercentage"),
-            waste = call(r, "getWasteFilledPercentage"),
-            forceDisabled = call(r, "isForceDisabled"),
-        },
-        boiler = {
-            online = boil ~= nil,
-            boil = boil,
-            maxBoil = call(b, "getMaxBoilRate"),
-            temp = call(b, "getTemperature"),
-            water = call(b, "getWaterFilledPercentage"),
-            steam = call(b, "getSteamFilledPercentage"),
-            heated = call(b, "getHeatedCoolantFilledPercentage"),
-            cooled = call(b, "getCooledCoolantFilledPercentage"),
-        },
-        turbine = {
-            online = production ~= nil,
-            production = toFE(production),
-            maxProduction = toFE(call(t, "getMaxProduction")),
-            flow = call(t, "getFlowRate"),
-            maxFlow = call(t, "getMaxFlowRate"),
-            energy = call(t, "getEnergyFilledPercentage"),
-            stored = toFE(call(t, "getEnergy")),
-            capacity = toFE(call(t, "getMaxEnergy")),
-            steam = call(t, "getSteamFilledPercentage"),
-        },
-    }
+    local started = os.epoch("utc")
+    local result = { reactor = {}, boiler = {}, turbine = {} }
+    local tasks = {}
+    for i, field in ipairs(FIELDS) do
+        local group, key, method, convert = field[1], field[2], field[3], field[4]
+        tasks[i] = function()
+            local value = call(devices[group], method)
+            if convert then value = convert(value) end
+            result[group][key] = value
+        end
+    end
+    parallel.waitForAll(table.unpack(tasks))
+    local r, b, t = result.reactor, result.boiler, result.turbine
+    r.online = r.active ~= nil
+    r.active = r.active == true
+    b.online = b.boil ~= nil
+    t.online = t.production ~= nil
+    result.sampleMs = os.epoch("utc") - started
+    return result
 end
 
 local function above(value, limit)
@@ -587,6 +594,7 @@ local function statusMessage()
         boiler = data.boiler,
         turbine = data.turbine,
         events = sent,
+        sampleMs = data.sampleMs,
         time = os.epoch("utc"),
     }
 end
@@ -722,7 +730,7 @@ local function draw()
     else
         line(y + 3, "Turbine not found", colors.gray)
     end
-    line(y + 4, ("Auto restart %s  max %dK  stop at %s energy"):format(get("autoRestart") and "on" or "off", get("maxTemp"), pct(get("maxEnergy"))), colors.gray)
+    line(y + 4, ("Auto restart %s  max %dK  stop at %s  read %dms"):format(get("autoRestart") and "on" or "off", get("maxTemp"), pct(get("maxEnergy")), data.sampleMs or 0), colors.gray)
     local top = y + 6
     for i = 1, h - top do
         local event = events[i]
