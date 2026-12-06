@@ -971,18 +971,6 @@ function messageView()
     end
 end
 
-local function listIds()
-    local ids = {}
-    for id in pairs(reactors) do ids[#ids + 1] = id end
-    table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
-    for _, id in ipairs(sortedIds()) do ids[#ids + 1] = id end
-    local screens = {}
-    for id in pairs(displays) do screens[#screens + 1] = id end
-    table.sort(screens, function(a, b) return nameOf(a) < nameOf(b) end)
-    for _, id in ipairs(screens) do ids[#ids + 1] = id end
-    return ids
-end
-
 local function displayState(entry)
     local quiet = os.clock() - entry.seen
     if quiet > DISPLAY_OFFLINE then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
@@ -1064,10 +1052,92 @@ local function drawReactorRow(id, row, bg, selectedRow)
     writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
 end
 
-local function drawList(ids, selected)
-    clear()
+local function reactorIds()
+    local ids = {}
+    for id in pairs(reactors) do ids[#ids + 1] = id end
+    table.sort(ids, function(x, y) return nameOf(x) < nameOf(y) end)
+    return ids
+end
+
+local function displayIds()
+    local ids = {}
+    for id in pairs(displays) do ids[#ids + 1] = id end
+    table.sort(ids, function(x, y) return nameOf(x) < nameOf(y) end)
+    return ids
+end
+
+local RANK = { [colors.red] = 1, [colors.orange] = 2, [colors.yellow] = 3, [colors.gray] = 4 }
+
+local function countText(ids, stateFn)
+    local counts, order = {}, {}
+    for _, id in ipairs(ids) do
+        local label, color = stateFn(id)
+        label = tostring(label):gsub(" %d+m$", ""):gsub(" %(saved%)", "")
+        if not counts[label] then
+            counts[label] = 0
+            order[#order + 1] = { label = label, color = color }
+        end
+        counts[label] = counts[label] + 1
+    end
+    table.sort(order, function(x, y)
+        local rx, ry = RANK[x.color] or 9, RANK[y.color] or 9
+        if rx ~= ry then return rx < ry end
+        return counts[x.label] > counts[y.label]
+    end)
+    local parts = {}
+    for _, item in ipairs(order) do parts[#parts + 1] = counts[item.label] .. " " .. item.label end
+    return table.concat(parts, ", "), order[1] and order[1].color or colors.lightGray
+end
+
+local function versionText(ids, entries)
+    local old = 0
+    for _, id in ipairs(ids) do
+        if outdated(entries[id].status) then old = old + 1 end
+    end
+    if old > 0 then return ("%d outdated, A to update"):format(old), colors.orange end
+    return "all on v" .. version, colors.gray
+end
+
+local CATEGORIES = {
+    {
+        title = "Reactors", ids = reactorIds,
+        state = function(id) return reactorState(reactors[id]) end,
+        extra = function(ids)
+            local production, usage = 0, 0
+            for _, id in ipairs(ids) do
+                local turbine = reactors[id].status.turbine or {}
+                production = production + (turbine.production or 0)
+                usage = usage + (turbine.usage or 0)
+            end
+            local net = production - usage
+            return ("%s/%s net %s%s FE/t"):format(short(production), short(usage), net >= 0 and "+" or "", short(net)),
+                net >= 0 and colors.lime or colors.orange
+        end,
+    },
+    {
+        title = "Turtles", ids = sortedIds,
+        state = function(id) return stateOf(turtles[id]) end,
+        extra = function(ids) return versionText(ids, turtles) end,
+    },
+    {
+        title = "Displays", ids = displayIds,
+        state = function(id)
+            local label, color = displayState(displays[id])
+            if label == "display" then label = "online" end
+            return label, color
+        end,
+        extra = function(ids) return versionText(ids, displays) end,
+    },
+}
+
+local function titleText(base)
     local group = settings.get("strip.group")
-    header(((group and group ~= "") and ("[" .. group .. "] ") or "") .. "Control", "v" .. version)
+    return ((group and group ~= "") and ("[" .. group .. "] ") or "") .. base
+end
+
+local function drawList(ids, selected, title)
+    clear()
+    header(titleText(title), "v" .. version)
     if #ids == 0 then
         writeAt(1, 3, "Nothing found yet.", colors.lightGray)
         writeAt(1, 4, "Searching...", colors.lightGray)
@@ -1102,22 +1172,22 @@ local function drawList(ids, selected)
             writeAt(1, row + 1, detail, job and colors.yellow or (i == selected and accentFg or colors.lightGray), bg)
         end
     end
-    if toastRows == 0 then writeAt(1, h, "A:all M:msg U:upd G Q", colors.lightGray) end
+    if toastRows == 0 then writeAt(1, h, "Enter open  Bksp back", colors.lightGray) end
     return rows, offset
 end
 
-local function mainList()
+local function categoryList(category)
     poll()
-    ensureTimer()
     local selected, selectedId = 1, nil
     while true do
-        local ids = listIds()
+        local ids = category.ids()
         for i, id in ipairs(ids) do
             if id == selectedId then selected = i end
         end
         if selected > #ids then selected = math.max(1, #ids) end
         selectedId = ids[selected]
-        local rows, offset = drawList(ids, selected)
+        local rows, offset = drawList(ids, selected, ("%s (%d)"):format(category.title, #ids))
+        ensureTimer()
         local event, a, b, c = os.pullEvent()
         if event == "key" then
             if a == keys.up and #ids > 0 then
@@ -1128,6 +1198,70 @@ local function mainList()
                 selectedId = ids[selected]
             elseif (a == keys.enter or a == keys.numPadEnter) and ids[selected] then
                 openDevice(ids[selected])
+            elseif a == keys.backspace or a == keys.q then
+                return
+            elseif a == keys.m then
+                messageView()
+            elseif a == keys.r then
+                poll()
+            end
+        elseif event == "mouse_click" and c >= 2 then
+            local index = offset + math.floor((c - 2) / 2) + 1
+            if index <= math.min(#ids, offset + rows) and ids[index] then
+                selected = index
+                selectedId = ids[index]
+                openDevice(ids[index])
+            end
+        else
+            handleEvent(event, a, b, c)
+        end
+    end
+end
+
+local function drawHub(selected)
+    clear()
+    header(titleText("Control"), "v" .. version)
+    local toastRows = drawToast()
+    for i, category in ipairs(CATEGORIES) do
+        local row = 2 + (i - 1) * 3
+        if row + 2 > h - math.max(1, toastRows) then break end
+        local isSelected = i == selected
+        local bg = isSelected and accentBg or colors.black
+        for r = row, row + 2 do
+            term.setCursorPos(1, r)
+            term.setBackgroundColor(bg)
+            term.clearLine()
+        end
+        local ids = category.ids()
+        local count = tostring(#ids)
+        writeAt(1, row, category.title, isSelected and accentFg or colors.white, bg)
+        writeAt(w - #count + 1, row, count, isSelected and accentFg or colors.lightGray, bg)
+        if #ids == 0 then
+            writeAt(2, row + 1, "none found", isSelected and accentFg or colors.gray, bg)
+        else
+            local text, color = countText(ids, category.state)
+            writeAt(2, row + 1, text, isSelected and accentFg or color, bg)
+            local extra, extraColor = category.extra(ids)
+            writeAt(2, row + 2, extra, isSelected and accentFg or extraColor, bg)
+        end
+    end
+    if toastRows == 0 then writeAt(1, h, "A:all M:msg U:upd G Q", colors.lightGray) end
+end
+
+local function mainList()
+    poll()
+    ensureTimer()
+    local selected = 1
+    while true do
+        drawHub(selected)
+        local event, a, b, c = os.pullEvent()
+        if event == "key" then
+            if a == keys.up then
+                selected = selected == 1 and #CATEGORIES or selected - 1
+            elseif a == keys.down then
+                selected = selected % #CATEGORIES + 1
+            elseif a == keys.enter or a == keys.numPadEnter then
+                categoryList(CATEGORIES[selected])
             elseif a == keys.a then
                 allMenu()
             elseif a == keys.m then
@@ -1145,11 +1279,10 @@ local function mainList()
                 return
             end
         elseif event == "mouse_click" and c >= 2 then
-            local index = offset + math.floor((c - 2) / 2) + 1
-            if index <= math.min(#ids, offset + rows) and ids[index] then
+            local index = math.floor((c - 2) / 3) + 1
+            if CATEGORIES[index] then
                 selected = index
-                selectedId = ids[index]
-                openDevice(ids[index])
+                categoryList(CATEGORIES[index])
             end
         else
             handleEvent(event, a, b, c)
