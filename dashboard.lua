@@ -111,9 +111,55 @@ local mw, mh = monitor.getSize()
 local win = window.create(monitor, 1, 1, mw, mh, false)
 
 local turtles = {}
+local events = {}
+local MAX_EVENTS = 100
 local selected
 local buttons = {}
 local blink = false
+
+local function today()
+    return os.date("%Y-%m-%d")
+end
+
+local function nameOf(id)
+    local entry = turtles[id]
+    return (entry and entry.status and entry.status.label) or ("#" .. id)
+end
+
+local function addEvent(id, textValue, color)
+    table.insert(events, 1, { t = os.date("%H:%M"), name = nameOf(id), text = textValue, color = color })
+    while #events > MAX_EVENTS do table.remove(events) end
+end
+
+local function addTotals(entry, stats)
+    local last = entry.lastStats
+    local reset = not last or (stats.ores or 0) < (last.ores or 0) or (stats.moves or 0) < (last.moves or 0)
+    local base = reset and {} or last
+    entry.totals = entry.totals or { ores = 0, moves = 0, scans = 0, unloads = 0, minutes = 0 }
+    if entry.dayDate ~= today() then
+        entry.dayDate = today()
+        entry.day = { ores = 0, moves = 0 }
+    end
+    for key in pairs(entry.totals) do
+        local delta = (stats[key] or 0) - (base[key] or 0)
+        if delta > 0 then
+            entry.totals[key] = entry.totals[key] + delta
+            if entry.day[key] then entry.day[key] = entry.day[key] + delta end
+        end
+    end
+    entry.lastStats = { ores = stats.ores, moves = stats.moves, scans = stats.scans, unloads = stats.unloads, minutes = stats.minutes }
+end
+
+local stateOf
+
+local function trackState(id)
+    local entry = turtles[id]
+    local state, color = stateOf(entry)
+    if entry.state ~= state then
+        if entry.state ~= nil then addEvent(id, state, color) end
+        entry.state = state
+    end
+end
 
 local function remember(id, message)
     if type(message) ~= "table" then return end
@@ -127,12 +173,28 @@ local function remember(id, message)
         return
     end
     if message.type ~= "status" then return end
-    local entry = turtles[id] or { history = {} }
+    local entry = turtles[id]
+    local old = entry and entry.status
+    if not entry then
+        entry = { history = {} }
+        turtles[id] = entry
+    end
     entry.status = message
     entry.seen = now()
-    turtles[id] = entry
+    if not old then
+        addEvent(id, "connected", colors.white)
+    else
+        if old.version ~= message.version and message.version then
+            addEvent(id, "updated to v" .. tostring(message.version), colors.lightBlue)
+        end
+        if (old.targets or "") ~= (message.targets or "") then
+            addEvent(id, "targets " .. ((message.targets or "") == "" and "all ores" or message.targets), colors.lime)
+        end
+    end
+    trackState(id)
     local stats = message.stats
     if type(stats) ~= "table" then return end
+    addTotals(entry, stats)
     local last = entry.history[#entry.history]
     if last and ((stats.ores or 0) < last.ores or (stats.moves or 0) < last.moves) then
         entry.history = {}
@@ -165,7 +227,7 @@ local DATA_FILE = "/dashboard.dat"
 local function saveData()
     local file = fs.open(DATA_FILE, "w")
     if not file then return end
-    file.write(textutils.serialize({ group = settings.get("strip.group"), turtles = turtles }, { compact = true }))
+    file.write(textutils.serialize({ group = settings.get("strip.group"), turtles = turtles, events = events }, { compact = true }))
     file.close()
 end
 
@@ -177,13 +239,9 @@ local function loadData()
     file.close()
     if type(data) == "table" and data.group == settings.get("strip.group") and type(data.turtles) == "table" then
         turtles = data.turtles
+        if type(data.events) == "table" then events = data.events end
         for _, entry in pairs(turtles) do entry.oresAsked = nil end
     end
-end
-
-local function nameOf(id)
-    local entry = turtles[id]
-    return (entry and entry.status.label) or ("#" .. id)
 end
 
 local function fill(x, y, w, h, bg)
@@ -264,6 +322,49 @@ local function alertOf(entry)
     return nil
 end
 
+stateOf = function(entry)
+    local alert, color = alertOf(entry)
+    if alert then
+        if alert:find("^NO SIGNAL") then return "no signal", colors.gray end
+        return alert:lower(), color
+    end
+    local phase = tostring(entry.status.phase or "?")
+    return phase:gsub("_", " "), PHASE_COLORS[phase] or colors.white
+end
+
+local function fuelLeft(entry)
+    local history = entry.history
+    if type(entry.status.fuel) ~= "number" or #history < 2 then return nil end
+    local lastT = history[#history].t
+    local burn, gain, startT = 0, 0, nil
+    for i = #history, 2, -1 do
+        local a, b = history[i - 1], history[i]
+        if lastT - a.t > 1800 then break end
+        local delta = b.fuel - a.fuel
+        if delta < 0 then burn = burn - delta else gain = gain + delta end
+        startT = a.t
+    end
+    if not startT or lastT - startT < 300 then return nil end
+    local perHour = (burn - gain) / ((lastT - startT) / 3600)
+    if perHour <= 0 then return math.huge, perHour end
+    return entry.status.fuel / perHour, perHour
+end
+
+local function fuelLeftText(entry)
+    local hours = fuelLeft(entry)
+    if not hours then return nil end
+    if hours == math.huge then return "stable", colors.lime end
+    local color = hours < 1 and colors.red or (hours < 3 and colors.yellow or colors.lightGray)
+    if hours >= 99 then return ">99h", colors.lightGray end
+    if hours < 1 then return ("~%dm"):format(math.floor(hours * 60)), color end
+    return ("~%.1fh"):format(hours), color
+end
+
+local function dayOres(entry)
+    if entry.dayDate ~= today() or not entry.day then return 0 end
+    return entry.day.ores or 0
+end
+
 local function targetsText(status)
     local value = status.targets
     if type(value) ~= "string" or value == "" then return "all ores", colors.lightGray end
@@ -284,7 +385,7 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
     if w < 2 or h < 2 then return end
     if #history == 0 then
         text(x, y, title, colors.white, colors.black)
-        text(x, y + 1, "no data yet, only sampled while mining", colors.gray, colors.black)
+        text(x, y + 1, "no data yet", colors.gray, colors.black)
         return
     end
     local plotY, rows = y + 1, h - 1
@@ -364,12 +465,16 @@ local function cardHeader(id, x, y, w)
     text(x + w - #label - 1, y, label, fg, color)
 end
 
-local function fuelLine(status, x, y, w)
+local function fuelLine(entry, x, y, w)
+    local status = entry.status
     local fuelText = tostring(status.fuel)
+    local leftText, leftColor = fuelLeftText(entry)
+    local right = fuelText .. (leftText and (" " .. leftText) or "")
     text(x, y, "Fuel", colors.lightGray)
     local barColor = (type(status.fuel) == "number" and status.fuel < LOW_FUEL) and colors.red or colors.orange
-    bar(x + 5, y, w - 6 - #fuelText, fuelRatio(status), barColor)
-    text(x + w - #fuelText, y, fuelText, colors.white)
+    bar(x + 5, y, w - 6 - #right, fuelRatio(status), barColor)
+    text(x + w - #right, y, fuelText, colors.white)
+    if leftText then text(x + w - #leftText, y, leftText, leftColor) end
 end
 
 local function drawCard(id, x, y, w, h)
@@ -382,12 +487,12 @@ local function drawCard(id, x, y, w, h)
     text(x + 1, y + 1, "Targets", colors.lightGray)
     text(x + 9, y + 1, clip(targets, w - 10), targetColor)
     text(x + 1, y + 2, clip(worldText(status.world), w - 2), colors.white)
-    fuelLine(status, x + 1, y + 3, w - 2)
+    fuelLine(entry, x + 1, y + 3, w - 2)
     local rate = oreRate(entry)
     text(x + 1, y + 4, ("Ores %d"):format(stats.ores or 0), colors.white)
     local rateText = ("%.1f/min"):format(rate)
     text(x + w - #rateText - 1, y + 4, rateText, rate > 0 and colors.lime or colors.lightGray)
-    text(x + 1, y + 5, clip(("Scans %d  Unloads %d  Moves %d"):format(stats.scans or 0, stats.unloads or 0, stats.moves or 0), w - 2), colors.lightGray)
+    text(x + 1, y + 5, clip(("Today %d  Total %d ores"):format(dayOres(entry), (entry.totals or {}).ores or 0), w - 2), colors.lightGray)
     local footer = ("v%s  run %s  seen %s"):format(tostring(status.version), duration((stats.minutes or 0) * 60), duration(now() - entry.seen))
     text(x + 1, y + 6, clip(footer, w - 2), colors.gray)
     local free = h - 8
@@ -433,7 +538,7 @@ local function drawSummary(ids)
         end
         counts[key].n = counts[key].n + 1
         totalRate = totalRate + oreRate(entry)
-        totalOres = totalOres + ((entry.status.stats or {}).ores or 0)
+        totalOres = totalOres + dayOres(entry)
     end
     local x = 2
     text(x, 2, ("%d turtles"):format(#ids), colors.white, colors.gray)
@@ -444,7 +549,7 @@ local function drawSummary(ids)
         text(x, 2, label, colors.black, counts[key].color)
         x = x + #label + 1
     end
-    local right = ("%.1f ores/min  %d ores"):format(totalRate, totalOres)
+    local right = ("%.1f ores/min  %d today"):format(totalRate, totalOres)
     text(mw - #right, 2, right, colors.white, colors.gray)
 end
 
@@ -459,7 +564,7 @@ local function drawOverview()
     local columns = math.max(1, math.min(#ids, math.floor((mw + 1) / 31)))
     local cardW = math.floor((mw + 1) / columns) - 1
     local rowsNeeded = math.ceil(#ids / columns)
-    local cardH = math.floor((mh - 3) / rowsNeeded) - 1
+    local cardH = math.floor((mh - 4) / rowsNeeded) - 1
     cardH = math.max(7, math.min(30, cardH))
     local hidden = 0
     for i, id in ipairs(ids) do
@@ -467,13 +572,28 @@ local function drawOverview()
         local row = math.floor((i - 1) / columns)
         local x = 1 + col * (cardW + 1)
         local y = 4 + row * (cardH + 1)
-        if y + cardH - 1 <= mh then
+        if y + cardH - 1 <= mh - 1 then
             drawCard(id, x, y, cardW, cardH)
         else
             hidden = hidden + 1
         end
     end
-    if hidden > 0 then text(2, mh, ("+%d more turtles, use a bigger monitor"):format(hidden), colors.orange) end
+    local tx = 1
+    fill(1, mh, mw, 1, colors.gray)
+    if hidden > 0 then
+        local note = ("+%d more turtles "):format(hidden)
+        text(tx, mh, note, colors.black, colors.orange)
+        tx = tx + #note + 1
+    end
+    for _, event in ipairs(events) do
+        local part = ("%s %s %s"):format(event.t, event.name, event.text)
+        if tx + #part > mw then break end
+        text(tx, mh, event.t .. " ", colors.lightGray, colors.gray)
+        text(tx + #event.t + 1, mh, event.name .. " ", colors.white, colors.gray)
+        text(tx + #event.t + #event.name + 2, mh, event.text, event.color or colors.white, colors.gray)
+        tx = tx + #part + 3
+        if tx <= mw then text(tx - 2, mh, "|", colors.black, colors.gray) end
+    end
 end
 
 local function drawOres(entry, x, y, w, h)
@@ -532,8 +652,14 @@ local function drawDetail(id)
     line("Targets", targets, targetColor)
     line("Position", worldText(status.world))
     line("Ores", ("%d  (%.1f/min)"):format(stats.ores or 0, oreRate(entry)))
+    local totals = entry.totals or {}
+    line("Today", ("%d ores  %d moves"):format(dayOres(entry), (entry.dayDate == today() and entry.day and entry.day.moves) or 0))
+    line("Total", ("%d ores  %s mined"):format(totals.ores or 0, duration((totals.minutes or 0) * 60)))
     line("Scans", ("%d   Unloads %d"):format(stats.scans or 0, stats.unloads or 0))
     line("Moves", ("%d   Distance %d"):format(stats.moves or 0, status.position or 0))
+    local leftText = fuelLeftText(entry)
+    local _, perHour = fuelLeft(entry)
+    line("Fuel left", leftText and (leftText .. (perHour and perHour > 0 and ("  (-%d/h)"):format(perHour) or "")) or "measuring...")
     line("Fuel taken", tostring(stats.fuelTaken or 0))
     line("Run time", duration((stats.minutes or 0) * 60))
     line("Last seen", duration(now() - entry.seen) .. " ago")
@@ -547,7 +673,7 @@ local function drawDetail(id)
         text(13, 3 + i, clip(item[2], infoW - 13), item[3] or colors.white)
     end
     local fuelY = 4 + #lines
-    fuelLine(status, 2, fuelY, infoW - 2)
+    fuelLine(entry, 2, fuelY, infoW - 2)
     local oresY = fuelY + 2
     drawOres(entry, 2, oresY, infoW - 2, mh - oresY)
     local graphX = infoW + 2
@@ -605,6 +731,7 @@ while true do
         blink = not blink
         if ticks % 5 == 0 then poll() end
         if selected then askOres(selected) end
+        for id in pairs(turtles) do trackState(id) end
         if ticks % 60 == 0 then saveData() end
         if now() - lastUpdateCheck > UPDATE_CHECK then
             lastUpdateCheck = now()
