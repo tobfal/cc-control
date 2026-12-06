@@ -1,5 +1,6 @@
 local BASE_PROTOCOL = "stripminer"
 local REACTOR_BASE = "reactor"
+local DISPLAY_BASE = "display"
 
 local function groupProtocol(base)
     local group = settings.get("strip.group")
@@ -9,7 +10,10 @@ end
 
 local PROTOCOL = groupProtocol()
 local REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
+local DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
 local REACTOR_OFFLINE = 15
+local DISPLAY_OFFLINE = 150
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
@@ -99,6 +103,7 @@ local accentBg = isColor and colors.blue or colors.white
 local accentFg = isColor and colors.white or colors.black
 local turtles = {}
 local reactors = {}
+local displays = {}
 local jobs = {}
 local results = {}
 local messages = {}
@@ -142,7 +147,7 @@ local function wrap(text, width)
 end
 
 local function nameOf(id)
-    local entry = turtles[id] or reactors[id]
+    local entry = turtles[id] or reactors[id] or displays[id]
     return (entry and entry.status.label) or ("#" .. id)
 end
 
@@ -221,6 +226,8 @@ local function remember(id, message, protocol)
     if type(message) ~= "table" or message.type ~= "status" then return end
     if protocol == REACTOR_PROTOCOL then
         if message.kind == "reactor" then reactors[id] = { status = message, seen = os.clock() } end
+    elseif protocol == DISPLAY_PROTOCOL then
+        if message.kind == "display" then displays[id] = { status = message, seen = os.clock() } end
     else
         turtles[id] = { status = message, seen = os.clock() }
     end
@@ -248,7 +255,7 @@ local function startJob(id, command, extra, label)
         command = command,
         label = label or command,
         message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
-        protocol = reactors[id] and REACTOR_PROTOCOL or PROTOCOL,
+        protocol = (reactors[id] and REACTOR_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or PROTOCOL,
         state = "sending",
         started = os.clock(),
         deadline = os.clock() + 180,
@@ -269,6 +276,7 @@ local function onReply(sender, reply)
                 if reply.ok == false then
                     local reason = mining and "not possible while mining, stop it first" or "turtle does not know it"
                     if reactors[sender] then reason = "reactor does not know it, update it" end
+                    if displays[sender] then reason = "display does not know it" end
                     finish(job, false, reason)
                 elseif mining and not ALWAYS_WAIT[job.command] then
                     finish(job, true, "received, acting now")
@@ -306,6 +314,7 @@ end
 local function poll()
     rednet.broadcast({ type = "command", command = "status" }, PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, REACTOR_PROTOCOL)
+    rednet.broadcast({ type = "command", command = "status" }, DISPLAY_PROTOCOL)
 end
 
 local tickTimer, lastTick, ticks = nil, -10, 0
@@ -318,7 +327,7 @@ local function ensureTimer()
 end
 
 local function handleEvent(event, a, b, c)
-    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL) then
+    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL) then
         remember(a, b, c)
         onReply(a, b)
         return true
@@ -851,37 +860,51 @@ end
 local messageView
 
 local function allMenu()
-    local ids = sortedIds()
-    if #ids == 0 then return notify("No turtles found yet.") end
+    local turtleIds = sortedIds()
+    local everything = {}
+    for _, id in ipairs(turtleIds) do everything[#everything + 1] = id end
+    for id in pairs(reactors) do everything[#everything + 1] = id end
+    for id in pairs(displays) do everything[#everything + 1] = id end
+    if #everything == 0 then return notify("Nothing found yet.") end
     local old = {}
-    for _, id in ipairs(ids) do
-        if outdated(turtles[id].status) then old[#old + 1] = id end
+    for _, id in ipairs(everything) do
+        local entry = turtles[id] or reactors[id] or displays[id]
+        if outdated(entry.status) then old[#old + 1] = id end
     end
+    local logIds = {}
+    for _, id in ipairs(turtleIds) do logIds[#logIds + 1] = id end
+    for id in pairs(reactors) do logIds[#logIds + 1] = id end
+    local displayCount = 0
+    for _ in pairs(displays) do displayCount = displayCount + 1 end
     local options = {
         { ("Update outdated (%d)"):format(#old), #old > 0 and colors.orange or colors.gray },
-        { ("Update all (%d)"):format(#ids) },
+        { ("Update all (%d)"):format(#everything) },
         { "Pause all mining", colors.yellow },
         { "Continue all paused", colors.lime },
-        { "Upload all logs" },
+        { ("Upload all logs (%d)"):format(#logIds) },
+        { ("Reboot all displays (%d)"):format(displayCount) },
         { "Messages" },
     }
-    local choice = choose("All turtles", options, { ("Remote v%s"):format(version) })
+    local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors %d displays"):format(#turtleIds, #logIds - #turtleIds, displayCount) }
+    local choice = choose("All devices", options, info)
     if choice == 1 then
-        if #old == 0 then return notify("All turtles are on v" .. version .. ".") end
+        if #old == 0 then return notify("Everything is on v" .. version .. ".") end
         for _, id in ipairs(old) do startJob(id, "update") end
     elseif choice == 2 then
-        for _, id in ipairs(ids) do startJob(id, "update") end
+        for _, id in ipairs(everything) do startJob(id, "update") end
     elseif choice == 3 then
-        for _, id in ipairs(ids) do
+        for _, id in ipairs(turtleIds) do
             if turtles[id].status.phase ~= "idle" and turtles[id].status.phase ~= "paused" then startJob(id, "pause") end
         end
     elseif choice == 4 then
-        for _, id in ipairs(ids) do
+        for _, id in ipairs(turtleIds) do
             if turtles[id].status.phase == "paused" then startJob(id, "resume", nil, "continue") end
         end
     elseif choice == 5 then
-        for _, id in ipairs(ids) do startJob(id, "log", nil, "log") end
+        for _, id in ipairs(logIds) do startJob(id, "log", nil, "log") end
     elseif choice == 6 then
+        for id in pairs(displays) do startJob(id, "reboot") end
+    elseif choice == 7 then
         messageView()
     end
 end
@@ -904,8 +927,10 @@ local function changeGroup(first)
     settings.save()
     PROTOCOL = groupProtocol()
     REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
+    DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
     for id in pairs(turtles) do turtles[id] = nil end
     for id in pairs(reactors) do reactors[id] = nil end
+    for id in pairs(displays) do displays[id] = nil end
     ensureTimer()
 end
 
@@ -951,7 +976,78 @@ local function listIds()
     for id in pairs(reactors) do ids[#ids + 1] = id end
     table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
     for _, id in ipairs(sortedIds()) do ids[#ids + 1] = id end
+    local screens = {}
+    for id in pairs(displays) do screens[#screens + 1] = id end
+    table.sort(screens, function(a, b) return nameOf(a) < nameOf(b) end)
+    for _, id in ipairs(screens) do ids[#ids + 1] = id end
     return ids
+end
+
+local function displayState(entry)
+    local quiet = os.clock() - entry.seen
+    if quiet > DISPLAY_OFFLINE then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
+    return "display", colors.lightBlue
+end
+
+local function drawDisplayRow(id, row, bg, selectedRow)
+    local entry = displays[id]
+    local status = entry.status
+    local state, color = displayState(entry)
+    local name = nameOf(id) .. (outdated(status) and "*" or "")
+    writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
+    writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
+    local detail = (" %s v%s"):format(PROGRAM_NAMES[status.program] or tostring(status.program), tostring(status.version))
+    local job = activeJob(id)
+    if job then detail = " " .. job.label .. "..." end
+    writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
+end
+
+local function displayMenu(id)
+    local function info()
+        local entry = displays[id]
+        if not entry then return { "unknown display" } end
+        local status = entry.status
+        local state, color = displayState(entry)
+        local lines = {
+            { state, color },
+            { PROGRAM_NAMES[status.program] or tostring(status.program) },
+            { ("v%s%s"):format(tostring(status.version), outdated(status) and " (outdated)" or ""), outdated(status) and colors.orange or nil },
+        }
+        local job = activeJob(id)
+        if job then
+            lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
+        elseif results[id] and os.clock() - results[id].t < 120 then
+            lines[#lines + 1] = { results[id].text, results[id].ok and colors.lime or colors.red }
+        end
+        return lines
+    end
+    while true do
+        local actions
+        local function options()
+            local status = displays[id] and displays[id].status or {}
+            actions = {
+                { outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil },
+                { "Reboot", simple("reboot") },
+                { "Rename", rename },
+            }
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
+        local choice = choose(nameOf(id), options, info)
+        if not choice then return end
+        if actions[choice] then actions[choice][2](id) end
+    end
+end
+
+local function openDevice(id)
+    if reactors[id] then
+        reactorMenu(id)
+    elseif displays[id] then
+        displayMenu(id)
+    else
+        turtleMenu(id)
+    end
 end
 
 local function drawReactorRow(id, row, bg, selectedRow)
@@ -990,6 +1086,8 @@ local function drawList(ids, selected)
         end
         if reactors[id] then
             drawReactorRow(id, row, bg, i == selected)
+        elseif displays[id] then
+            drawDisplayRow(id, row, bg, i == selected)
         else
             local entry = turtles[id]
             local status = entry.status
@@ -1029,7 +1127,7 @@ local function mainList()
                 selected = selected % #ids + 1
                 selectedId = ids[selected]
             elseif (a == keys.enter or a == keys.numPadEnter) and ids[selected] then
-                if reactors[ids[selected]] then reactorMenu(ids[selected]) else turtleMenu(ids[selected]) end
+                openDevice(ids[selected])
             elseif a == keys.a then
                 allMenu()
             elseif a == keys.m then
@@ -1051,7 +1149,7 @@ local function mainList()
             if index <= math.min(#ids, offset + rows) and ids[index] then
                 selected = index
                 selectedId = ids[index]
-                if reactors[ids[index]] then reactorMenu(ids[index]) else turtleMenu(ids[index]) end
+                openDevice(ids[index])
             end
         else
             handleEvent(event, a, b, c)

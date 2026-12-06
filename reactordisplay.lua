@@ -448,12 +448,72 @@ local function draw()
     win.setVisible(true)
 end
 
+local DISPLAY_BASE = "display"
+local DISPLAY_SECONDS = 60
+local DISPLAY_COMMANDS = { status = true, update = true, reboot = true, name = true }
+local displayHandled = {}
+
+local function displayProtocol()
+    local group = settings.get("strip.group")
+    if type(group) == "string" and group ~= "" then return DISPLAY_BASE .. ":" .. group end
+    return DISPLAY_BASE
+end
+
+local function displayStatus()
+    return { type = "status", kind = "display", program = "reactordisplay", id = os.getComputerID(),
+        label = os.getComputerLabel(), version = version }
+end
+
+local function displayReply(id, command, ok, message)
+    rednet.send(id, { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }, displayProtocol())
+end
+
+local function handleDisplay(id, message)
+    if type(message) ~= "table" or message.type ~= "command" or type(message.command) ~= "string" then return end
+    local target = message.target
+    if target ~= nil and target ~= os.getComputerID() and target ~= os.getComputerLabel() then return end
+    local command = message.command
+    if command == "status" and not message.seq then
+        rednet.send(id, displayStatus(), displayProtocol())
+        return
+    end
+    rednet.send(id, { type = "ack", id = os.getComputerID(), command = command, ok = DISPLAY_COMMANDS[command] == true }, displayProtocol())
+    if message.seq then
+        local key = id .. ":" .. tostring(message.seq)
+        if displayHandled[key] then return end
+        displayHandled[key] = true
+    end
+    if command == "status" then
+        rednet.send(id, displayStatus(), displayProtocol())
+    elseif command == "update" then
+        saveData()
+        if selfUpdate(true) then
+            displayReply(id, command, true, "updated, rebooting")
+            sleep(0.5)
+            os.reboot()
+        end
+        displayReply(id, command, false, "update failed")
+    elseif command == "reboot" then
+        saveData()
+        displayReply(id, command, true, "rebooting")
+        sleep(0.5)
+        os.reboot()
+    elseif command == "name" then
+        local name = tostring(message.value or "")
+        if name == "" then return displayReply(id, command, false, "name expected") end
+        os.setComputerLabel(name)
+        displayReply(id, command, true, "renamed to " .. name)
+        rednet.send(id, displayStatus(), displayProtocol())
+    end
+end
+
 local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
 end
 
 loadData()
 poll()
+rednet.broadcast(displayStatus(), displayProtocol())
 local tickTimer = os.startTimer(1)
 local ticks = 0
 local lastUpdateCheck = now()
@@ -463,10 +523,13 @@ while true do
     if event == "rednet_message" and c == protocol() then
         remember(a, b)
         if type(b) == "table" and b.type == "status" and (current() == a) then draw() end
+    elseif event == "rednet_message" and c == displayProtocol() then
+        handleDisplay(a, b)
     elseif event == "timer" and a == tickTimer then
         tickTimer = os.startTimer(1)
         ticks = ticks + 1
         blink = not blink
+        if ticks % DISPLAY_SECONDS == 0 then rednet.broadcast(displayStatus(), displayProtocol()) end
         if ticks % 10 == 0 then poll() end
         if ticks % 60 == 0 then saveData() end
         if now() - lastUpdateCheck > UPDATE_CHECK then
