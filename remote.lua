@@ -7,14 +7,72 @@ local function groupProtocol()
 end
 
 local PROTOCOL = groupProtocol()
-local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
+local OFFLINE_SECONDS = 90
+local LOW_FUEL = 2000
+local ALWAYS_WAIT = { log = true, ores = true }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30 }
 
-local version = "?"
-if fs.exists("/config.lua") then
-    local ok, config = pcall(dofile, "/config.lua")
-    if ok and type(config) == "table" then version = tostring(config.version) end
+local PHASE_COLORS = {
+    mining = colors.lime, idle = colors.lightGray, paused = colors.yellow, waiting = colors.orange,
+    chest_full = colors.red, returning = colors.cyan, done = colors.lightBlue,
+}
+
+local config
+do
+    local ok, loaded = pcall(dofile, "/config.lua")
+    if ok and type(loaded) == "table" then config = loaded end
 end
+local version = config and tostring(config.version) or "?"
+
+local function latestSha()
+    if not http then return nil end
+    local response = http.get("https://api.github.com/repos/tobfal/cc-stripminer/commits/main",
+        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    if not response then return nil end
+    local sha = (response.readAll() or ""):match("^%x+")
+    response.close()
+    if sha and #sha >= 7 then return sha end
+    return nil
+end
+
+local function updateRemote(force)
+    local sha = latestSha()
+    if not sha then return false, "GitHub not reachable" end
+    local known = settings.get("strip.remoteSha")
+    if not force and known == nil then
+        settings.set("strip.remoteSha", sha)
+        settings.save()
+        return false
+    end
+    if not force and known == sha then return false end
+    term.setBackgroundColor(colors.black)
+    term.setTextColor(colors.yellow)
+    term.clear()
+    term.setCursorPos(1, 1)
+    print("Updating remote...")
+    local base = "https://raw.githubusercontent.com/tobfal/cc-stripminer/" .. sha .. "/"
+    local bodies = {}
+    for _, path in ipairs({ "config.lua", "remote.lua" }) do
+        local response = http.get(base .. path)
+        if not response then return false, "download failed: " .. path end
+        local body = response.readAll() or ""
+        response.close()
+        if not load(body, path) then return false, "broken file: " .. path end
+        bodies[path] = body
+    end
+    for path, body in pairs(bodies) do
+        local file = fs.open("/" .. path, "w")
+        file.write(body)
+        file.close()
+    end
+    settings.set("strip.remoteSha", sha)
+    settings.save()
+    sleep(0.5)
+    os.reboot()
+end
+
+updateRemote(false)
 
 local modemSide
 for _, name in ipairs(peripheral.getNames()) do
@@ -34,6 +92,9 @@ local isColor = term.isColor()
 local accentBg = isColor and colors.blue or colors.white
 local accentFg = isColor and colors.white or colors.black
 local turtles = {}
+local jobs = {}
+local results = {}
+local toast
 
 local function clear()
     term.setBackgroundColor(colors.black)
@@ -43,17 +104,82 @@ local function clear()
 end
 
 local function writeAt(x, y, text, fg, bg)
+    if y < 1 or y > h or x > w then return end
     term.setCursorPos(x, y)
     term.setTextColor(fg or colors.white)
     term.setBackgroundColor(bg or colors.black)
-    term.write(text:sub(1, w - x + 1))
+    term.write(tostring(text):sub(1, w - x + 1))
 end
 
-local function header(text)
+local function header(text, right)
     term.setCursorPos(1, 1)
     term.setBackgroundColor(accentBg)
     term.clearLine()
     writeAt(1, 1, text, accentFg, accentBg)
+    if right then writeAt(w - #right + 1, 1, right, accentFg, accentBg) end
+end
+
+local function wrap(text, width)
+    local lines, line = {}, ""
+    for word in tostring(text):gmatch("%S+") do
+        if line ~= "" and #line + #word + 1 > width then
+            lines[#lines + 1] = line
+            line = word
+        else
+            line = line == "" and word or (line .. " " .. word)
+        end
+    end
+    if line ~= "" then lines[#lines + 1] = line end
+    return lines
+end
+
+local function nameOf(id)
+    local entry = turtles[id]
+    return (entry and entry.status.label) or ("#" .. id)
+end
+
+local function versionParts(value)
+    local parts = {}
+    for part in tostring(value):gmatch("%d+") do parts[#parts + 1] = tonumber(part) end
+    return parts
+end
+
+local function outdated(status)
+    if version == "?" or not status.version then return false end
+    local a, b = versionParts(status.version), versionParts(version)
+    for i = 1, math.max(#a, #b) do
+        local x, y = a[i] or 0, b[i] or 0
+        if x ~= y then return x < y end
+    end
+    return false
+end
+
+local function stateOf(entry)
+    local status = entry.status
+    local quiet = os.clock() - entry.seen
+    if quiet > OFFLINE_SECONDS then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
+    if status.phase == "chest_full" then return "chest full", colors.red end
+    if status.phase == "waiting" then return "out of fuel", colors.orange end
+    if type(status.fuel) == "number" and status.fuel < LOW_FUEL and status.phase ~= "idle" then
+        return "low fuel", colors.yellow
+    end
+    local phase = tostring(status.phase or "?")
+    local label = phase:gsub("_", " ")
+    if status.saved then label = label .. " (saved)" end
+    return label, PHASE_COLORS[phase] or colors.white
+end
+
+local function worldText(world)
+    if type(world) ~= "table" then return "pos unknown" end
+    return ("%d %d %d %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
+end
+
+local function activeJob(id)
+    for i = #jobs, 1, -1 do
+        local job = jobs[i]
+        if job.id == id and (job.state == "sending" or job.state == "running") then return job end
+    end
+    return nil
 end
 
 local function remember(id, message)
@@ -62,154 +188,202 @@ local function remember(id, message)
     end
 end
 
-local function listen(seconds, handler)
-    local timer = os.startTimer(seconds)
-    while true do
-        local event, a, b, c = os.pullEvent()
-        if event == "timer" and a == timer then return nil end
-        if event == "rednet_message" and c == PROTOCOL then
-            remember(a, b)
-            if handler and handler(a, b) then return true end
-        elseif event == "key" and a == keys.backspace then
-            return "cancel"
-        end
-    end
+local function finish(job, ok, text, data)
+    if job.state == "done" or job.state == "failed" then return end
+    job.state = ok and "done" or "failed"
+    job.result = tostring(text)
+    job.data = data
+    job.finished = os.clock()
+    if job.silent then return end
+    results[job.id] = { ok = ok, text = job.label .. ": " .. job.result, t = os.clock() }
+    toast = { ok = ok, text = nameOf(job.id) .. " " .. job.label .. ": " .. job.result, t = os.clock() }
 end
 
-local function refresh()
-    rednet.broadcast({ type = "command", command = "status" }, PROTOCOL)
-    listen(1.5)
+local function startJob(id, command, extra, label)
+    local job = {
+        id = id,
+        command = command,
+        label = label or command,
+        message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
+        state = "sending",
+        started = os.clock(),
+        deadline = os.clock() + 180,
+        lastSend = os.clock(),
+    }
+    for k, v in pairs(extra or {}) do job.message[k] = v end
+    jobs[#jobs + 1] = job
+    rednet.send(id, job.message, PROTOCOL)
+    return job
 end
 
-local function nameOf(id)
-    local entry = turtles[id]
-    local label = entry and entry.status.label
-    return label or ("#" .. id)
-end
-
-local function worldText(world)
-    if type(world) ~= "table" then return "pos unknown" end
-    return ("%d %d %d %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
-end
-
-local function ageText(entry)
-    if not entry then return "" end
-    local age = math.floor(os.clock() - entry.seen)
-    if age < 60 then return "" end
-    return (" %dm old"):format(math.floor(age / 60))
-end
-
-local function summary(status)
-    local phase = status.phase or "?"
-    if status.saved then phase = phase .. "/" .. status.saved end
-    return ("%s f%s"):format(phase, tostring(status.fuel))
-end
-
-local ALWAYS_WAIT = { log = true, ores = true }
-local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30 }
-
-local function send(id, command, extra)
-    local message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) }
-    for k, v in pairs(extra or {}) do message[k] = v end
-    clear()
-    header("Sending " .. command)
-    writeAt(1, 3, "Waiting for " .. nameOf(id))
-    writeAt(1, 4, "Mining turtles answer at")
-    writeAt(1, 5, "their next check-in.")
-    writeAt(1, 7, "Backspace cancels.")
-    local ack
-    local deadline = os.clock() + 180
-    while os.clock() < deadline and not ack do
-        rednet.send(id, message, PROTOCOL)
-        local result = listen(0.5, function(sender, reply)
-            if sender == id and type(reply) == "table" and reply.type == "ack" and reply.command == command then
-                ack = reply
-                return true
+local function onReply(sender, reply)
+    if type(reply) ~= "table" then return end
+    for _, job in ipairs(jobs) do
+        if job.id == sender and (job.state == "sending" or job.state == "running") then
+            if reply.type == "ack" and reply.command == job.command and job.state == "sending" then
+                local mining = turtles[sender] and turtles[sender].status.phase ~= "idle"
+                if reply.ok == false then
+                    finish(job, false, mining and "not possible while mining, stop it first" or "turtle does not know it")
+                elseif mining and not ALWAYS_WAIT[job.command] then
+                    finish(job, true, "received, acting now")
+                else
+                    job.state = "running"
+                    job.deadline = os.clock() + (LONG_COMMANDS[job.command] or 8)
+                end
+            elseif reply.type == "result" and reply.command == job.command then
+                finish(job, reply.ok ~= false, reply.message or "done", reply)
             end
-        end)
-        if result == "cancel" then return false, "cancelled" end
-    end
-    if not ack then return false, "no answer" end
-    if ack.ok == false then
-        if turtles[id] and turtles[id].status.phase ~= "idle" then
-            return false, command .. " is not possible while mining, stop it first"
         end
-        return false, "turtle does not know " .. command
     end
-    if turtles[id] and turtles[id].status.phase ~= "idle" and not ALWAYS_WAIT[command] then
-        return true, "received, the turtle acts on it now"
+end
+
+local function jobTick()
+    local nowClock = os.clock()
+    for _, job in ipairs(jobs) do
+        if job.state == "sending" and nowClock - job.lastSend >= 0.5 then
+            rednet.send(job.id, job.message, PROTOCOL)
+            job.lastSend = nowClock
+        end
+        if (job.state == "sending" or job.state == "running") and nowClock > job.deadline then
+            if job.state == "sending" then
+                finish(job, false, "no answer")
+            else
+                finish(job, true, "no result yet, check its status")
+            end
+        end
     end
-    local found
-    listen(LONG_COMMANDS[command] or 8, function(sender, reply)
-        if sender ~= id or type(reply) ~= "table" then return false end
-        if reply.type == "result" and reply.command == command then
-            found = reply
-            return true
+    for i = #jobs, 1, -1 do
+        if jobs[i].finished and nowClock - jobs[i].finished > 5 then table.remove(jobs, i) end
+    end
+end
+
+local function poll()
+    rednet.broadcast({ type = "command", command = "status" }, PROTOCOL)
+end
+
+local tickTimer, lastTick, ticks = nil, -10, 0
+
+local function ensureTimer()
+    if os.clock() - lastTick > 2 then
+        tickTimer = os.startTimer(0.5)
+        lastTick = os.clock()
+    end
+end
+
+local function handleEvent(event, a, b, c)
+    if event == "rednet_message" and c == PROTOCOL then
+        remember(a, b)
+        onReply(a, b)
+        return true
+    elseif event == "timer" and a == tickTimer then
+        lastTick = os.clock()
+        tickTimer = os.startTimer(0.5)
+        ticks = ticks + 1
+        jobTick()
+        if ticks % 10 == 0 then poll() end
+        return ticks % 2 == 0
+    end
+    return false
+end
+
+local function drawToast()
+    if toast and os.clock() - toast.t < 10 then
+        local lines = wrap(toast.text, w)
+        local color = toast.ok and colors.lime or colors.red
+        local top = h - math.min(2, #lines) + 1
+        for i = 1, math.min(2, #lines) do
+            term.setCursorPos(1, top + i - 1)
+            term.setBackgroundColor(colors.gray)
+            term.clearLine()
+            writeAt(1, top + i - 1, lines[i], color, colors.gray)
         end
-        if command == "status" and reply.type == "status" then
-            found = { ok = true, message = "status updated" }
-            return true
-        end
-    end)
-    if found then return found.ok, found.message, found end
-    return true, "received"
+        return math.min(2, #lines)
+    end
+    return 0
 end
 
 local function notify(text)
-    clear()
-    header("Result")
-    local y = 3
-    local line = ""
-    for word in tostring(text):gmatch("%S+") do
-        if #line + #word + 1 > w then
-            writeAt(1, y, line)
-            y = y + 1
-            line = word
-        else
-            line = line == "" and word or (line .. " " .. word)
-        end
+    while true do
+        clear()
+        header("Result")
+        for i, line in ipairs(wrap(text, w)) do writeAt(1, 2 + i, line) end
+        writeAt(1, h, "Press any key", colors.lightGray)
+        ensureTimer()
+        local event, a, b, c = os.pullEvent()
+        if event == "key" or event == "mouse_click" then return end
+        handleEvent(event, a, b, c)
     end
-    writeAt(1, y, line)
-    writeAt(1, h, "Press any key")
-    os.pullEvent("key")
 end
 
-local function ask(prompt)
+local function ask(prompt, hint)
     clear()
     header(prompt)
-    term.setCursorPos(1, 3)
+    if hint then writeAt(1, 2, hint, colors.lightGray) end
+    term.setCursorPos(1, 4)
     term.setBackgroundColor(colors.black)
     term.setTextColor(colors.white)
     write("> ")
-    return read()
+    local value = read()
+    ensureTimer()
+    return value
 end
 
-local function choose(title, options, info, hint, onTick)
+local function waitJob(job, title)
+    while true do
+        if job.state == "done" or job.state == "failed" then return job end
+        clear()
+        header(title)
+        writeAt(1, 3, "Waiting for " .. nameOf(job.id))
+        local mining = turtles[job.id] and turtles[job.id].status.phase ~= "idle"
+        if job.state == "sending" and mining then
+            writeAt(1, 4, "Mining turtles answer at", colors.lightGray)
+            writeAt(1, 5, "their next check-in.", colors.lightGray)
+        else
+            writeAt(1, 4, "Working...", colors.lightGray)
+        end
+        writeAt(1, 7, ("%ds"):format(math.floor(os.clock() - job.started)), colors.lightGray)
+        writeAt(1, h, "Bksp: continue in background", colors.lightGray)
+        ensureTimer()
+        local event, a, b, c = os.pullEvent()
+        if event == "key" and a == keys.backspace then return nil end
+        handleEvent(event, a, b, c)
+    end
+end
+
+local function choose(title, options, info, hint)
     local selected = 1
-    local timer = onTick and os.startTimer(3)
     while true do
         clear()
         header(title)
         local y = 2
         local lines = type(info) == "function" and info() or info or {}
         for _, line in ipairs(lines) do
-            writeAt(1, y, line, colors.lightGray)
+            if type(line) == "table" then
+                writeAt(1, y, line[1], line[2] or colors.lightGray)
+            else
+                writeAt(1, y, line, colors.lightGray)
+            end
             y = y + 1
         end
-        local rows = h - y
+        local toastRows = drawToast()
+        local rows = h - y - math.max(toastRows, 0)
         local offset = math.max(0, math.min(selected - rows, #options - rows))
         for i = offset + 1, math.min(#options, offset + rows) do
             local row = y + i - offset - 1
+            local option = options[i]
+            local label = type(option) == "table" and option[1] or option
+            local color = type(option) == "table" and option[2] or colors.white
             if i == selected then
                 term.setCursorPos(1, row)
                 term.setBackgroundColor(accentBg)
                 term.clearLine()
-                writeAt(1, row, "> " .. options[i], accentFg, accentBg)
+                writeAt(1, row, "> " .. label, accentFg, accentBg)
             else
-                writeAt(1, row, "  " .. options[i])
+                writeAt(1, row, "  " .. label, color)
             end
         end
-        writeAt(1, h, hint or "Enter ok  Bksp back", colors.lightGray)
+        if toastRows == 0 then writeAt(1, h, hint or "Enter ok  Bksp back", colors.lightGray) end
+        ensureTimer()
         local event, a, b, c = os.pullEvent()
         if event == "key" then
             if a == keys.up then
@@ -221,11 +395,11 @@ local function choose(title, options, info, hint, onTick)
             elseif a == keys.backspace then
                 return nil
             end
-        elseif event == "rednet_message" and c == PROTOCOL then
-            remember(a, b)
-        elseif event == "timer" and a == timer then
-            onTick()
-            timer = os.startTimer(3)
+        elseif event == "mouse_click" then
+            local index = c - y + 1 + offset
+            if index >= 1 and index <= #options and c >= y and c < y + rows then return index end
+        else
+            handleEvent(event, a, b, c)
         end
     end
 end
@@ -237,171 +411,201 @@ local function parseValue(text)
 end
 
 local SETTINGS = {
-    { key = "pattern", label = "pattern (line/strip)" },
-    { key = "geoLength", label = "line length (0=endless)" },
-    { key = "branches", label = "branches (0=endless)" },
-    { key = "length", label = "branch length" },
-    { key = "spacing", label = "spacing" },
-    { key = "dropTrash", label = "drop trash (on/off)" },
-    { key = "veinMine", label = "vein mining (on/off)" },
-    { key = "geoScan", label = "geo scanner (on/off)" },
-    { key = "fuelFromChest", label = "fuel from chest" },
-    { key = "yRange", label = "max Y offset" },
-    { key = "refuelTarget", label = "refuel to" },
-    { key = "minFuel", label = "min fuel" },
-    { key = "commInterval", label = "check-in every N moves" },
-    { key = "targets", label = "target ores", picker = true },
-    { key = "group", label = "group (password)" },
+    { key = "targets", label = "Target ores", picker = true },
+    { key = "pattern", label = "Pattern", hint = "line or strip" },
+    { key = "geoLength", label = "Line length", hint = "0 = endless" },
+    { key = "branches", label = "Branches", hint = "0 = endless" },
+    { key = "length", label = "Branch length" },
+    { key = "spacing", label = "Spacing" },
+    { key = "dropTrash", label = "Drop trash", hint = "on or off" },
+    { key = "veinMine", label = "Vein mining", hint = "on or off" },
+    { key = "geoScan", label = "Geo scanner", hint = "on or off" },
+    { key = "fuelFromChest", label = "Fuel from chest", hint = "on or off" },
+    { key = "yRange", label = "Max Y offset" },
+    { key = "refuelTarget", label = "Refuel to" },
+    { key = "minFuel", label = "Min fuel" },
+    { key = "commInterval", label = "Check-in every N moves" },
+    { key = "group", label = "Group (password)" },
 }
 
-local function loadConfig()
-    local ok, config = pcall(dofile, "/config.lua")
-    if ok and type(config) == "table" and config.pickOres then return config end
-    return nil
-end
-
 local function orePicker(id)
-    local config = loadConfig()
-    if not config then return notify("Update the remote first (U).") end
-    local ok, result, data = send(id, "ores")
-    if not ok or type(data) ~= "table" then return notify("Failed: " .. tostring(result)) end
-    local selected = config.pickOres(config.targetSet(data.targets) or {}, data.ores, function(event, a, b, c)
-        if event == "rednet_message" and c == PROTOCOL then remember(a, b) end
-    end)
+    if not (config and config.pickOres) then return notify("Update the remote first (U).") end
+    local request = startJob(id, "ores", nil, "ore list")
+    request.silent = true
+    local job = waitJob(request, "Loading ore list")
+    if not job then return end
+    if job.state ~= "done" or type(job.data) ~= "table" then return notify("Failed: " .. tostring(job.result)) end
+    local selected = config.pickOres(config.targetSet(job.data.targets) or {}, job.data.ores, handleEvent)
+    ensureTimer()
     if not selected then return end
-    local sent, answer = send(id, "set", { key = "targets", value = config.targetText(selected) })
-    notify((sent and "OK: " or "Failed: ") .. tostring(answer))
+    local value = config.targetText(selected)
+    startJob(id, "set", { key = "targets", value = value }, "targets " .. (value == "" and "all" or value))
 end
 
 local function settingsMenu(id)
     local options = {}
     for _, entry in ipairs(SETTINGS) do options[#options + 1] = entry.label end
-    local choice = choose("Setting", options)
+    local choice = choose("Settings: " .. nameOf(id), options)
     if not choice then return end
     local entry = SETTINGS[choice]
     if entry.picker then return orePicker(id) end
-    local text = ask(entry.label)
+    local text = ask(entry.label, entry.hint)
     if not text or text == "" then return end
-    local ok, result = send(id, "set", { key = entry.key, value = parseValue(text) })
-    notify((ok and "OK: " or "Failed: ") .. tostring(result))
+    startJob(id, "set", { key = entry.key, value = parseValue(text) }, entry.label .. " = " .. text)
 end
 
 local MOVE_DIRS = { u = "up", d = "down", f = "forward", b = "back", l = "left", r = "right" }
 
 local function moveMenu(id)
-    local dirText = ask("Dir u/d/f/b/l/r")
+    local dirText = ask("Move direction", "u/d/f/b/l/r")
     local dir = dirText and MOVE_DIRS[dirText:lower():sub(1, 1)]
     if not dir then return notify("Unknown direction.") end
-    local count = tonumber(ask("Count")) or 1
-    local ok, result = send(id, "move", { dir = dir, count = count })
-    notify((ok and "OK: " or "Failed: ") .. tostring(result))
+    local count = tonumber(ask("Blocks")) or 1
+    startJob(id, "move", { dir = dir, count = count }, ("move %s %d"):format(dir, count))
 end
 
 local function setPosition(id)
-    local x = tonumber(ask("X (F3)"))
-    local y = tonumber(ask("Y (F3)"))
-    local z = tonumber(ask("Z (F3)"))
-    local facing = ask("Facing n/e/s/w")
+    local x = tonumber(ask("X", "from F3"))
+    local y = tonumber(ask("Y", "from F3"))
+    local z = tonumber(ask("Z", "from F3"))
+    local facing = ask("Facing", "n/e/s/w")
     if not (x and y and z and facing and facing ~= "") then return notify("Invalid input.") end
-    local ok, result = send(id, "setpos", { x = x, y = y, z = z, facing = facing })
-    notify((ok and "OK: " or "Failed: ") .. tostring(result))
+    startJob(id, "setpos", { x = x, y = y, z = z, facing = facing }, "set position")
 end
 
 local function startMining(id)
     local status = turtles[id] and turtles[id].status or {}
-    local extra = {}
     if status.saved then
-        local choice = choose("Saved run exists", { "Resume it", "Start new run", "Cancel" })
-        if choice == 1 then
-            local ok, result = send(id, "resume")
-            return notify((ok and "OK: " or "Failed: ") .. tostring(result))
-        elseif choice ~= 2 then
-            return
-        end
-        extra.force = true
+        local choice = choose("Saved run exists", { "Resume it", "Start new run" })
+        if choice == 1 then return startJob(id, "resume") end
+        if choice ~= 2 then return end
+        return startJob(id, "start", { force = true }, "start new run")
     end
-    local ok, result = send(id, "start", extra)
-    if not ok and tostring(result):find("saved run") then
-        local choice = choose("Saved run exists", { "Resume it", "Start new run", "Cancel" })
-        if choice == 1 then
-            ok, result = send(id, "resume")
-        elseif choice == 2 then
-            ok, result = send(id, "start", { force = true })
+    startJob(id, "start", nil, "start")
+end
+
+local function gotoY(id)
+    local y = tonumber(ask("Go to Y", "digs straight up or down"))
+    if not y then return notify("Number expected.") end
+    startJob(id, "gotoy", { value = y }, "go to Y " .. y)
+end
+
+local function rename(id)
+    local name = ask("New name")
+    if not name or name == "" then return end
+    startJob(id, "name", { value = name }, "rename")
+end
+
+local function simple(command, label)
+    return function(id) startJob(id, command, nil, label) end
+end
+
+local function actionsFor(id)
+    local entry = turtles[id]
+    local status = entry and entry.status or {}
+    local list = {}
+    local function add(label, fn, color) list[#list + 1] = { label, fn, color } end
+    if status.phase == "idle" or not status.phase then
+        add(status.saved and "Start / resume" or "Start mining", startMining, colors.lime)
+        if status.saved then
+            add("Return home", simple("home", "home"))
+            add("Discard saved run", simple("discard", "discard"), colors.orange)
+        end
+        add("Go to Y", gotoY)
+        add("Move", moveMenu)
+        add("Set position", setPosition)
+        add("Settings", settingsMenu)
+        add("Refuel", simple("refuel"))
+        add("Unload", simple("unload"))
+        add("Rename", rename)
+    else
+        if status.phase == "paused" then
+            add("Continue", simple("resume", "continue"), colors.lime)
         else
-            return
+            add("Pause", simple("pause"), colors.yellow)
         end
+        add("Stop here", simple("stop"), colors.orange)
+        add("Return home", simple("home", "home"))
+        add("Unload", simple("unload"))
+        add("Refuel", simple("refuel"))
     end
-    notify((ok and "OK: " or "Failed: ") .. tostring(result))
+    add(outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil)
+    add("Upload log", simple("log", "log"))
+    add("Reboot", simple("reboot"))
+    return list
 end
-
-local function simple(id, command)
-    local ok, result = send(id, command)
-    notify((ok and "OK: " or "Failed: ") .. tostring(result))
-end
-
-local ACTIONS = {
-    { "Start mining", startMining },
-    { "Stop here", function(id) simple(id, "stop") end },
-    { "Return home", function(id) simple(id, "home") end },
-    { "Resume", function(id) simple(id, "resume") end },
-    { "Pause", function(id) simple(id, "pause") end },
-    { "Continue", function(id) simple(id, "resume") end },
-    { "Unload", function(id) simple(id, "unload") end },
-    { "Refuel", function(id) simple(id, "refuel") end },
-    { "Move", moveMenu },
-    { "Set position", setPosition },
-    { "Go to Y", function(id)
-        local y = tonumber(ask("Target Y"))
-        if not y then return notify("Number expected.") end
-        local ok, result = send(id, "gotoy", { value = y })
-        notify((ok and "OK: " or "Failed: ") .. tostring(result))
-    end },
-    { "Settings", settingsMenu },
-    { "Rename", function(id)
-        local name = ask("New name")
-        if not name or name == "" then return end
-        local ok, result = send(id, "name", { value = name })
-        notify((ok and "OK: " or "Failed: ") .. tostring(result))
-    end },
-    { "Discard saved run", function(id) simple(id, "discard") end },
-    { "Update turtle", function(id) simple(id, "update") end },
-    { "Upload log", function(id) simple(id, "log") end },
-    { "Reboot turtle", function(id) simple(id, "reboot") end },
-    { "Refresh status", function(id) send(id, "status") end },
-}
 
 local function turtleMenu(id)
     local function info()
         local entry = turtles[id]
-        local status = entry and entry.status or {}
-        return {
-            summary(status) .. ageText(entry),
-            worldText(status.world),
-            ("v%s %s"):format(tostring(status.version), tostring(status.pattern or status.mode or "")),
+        if not entry then return { "unknown turtle" } end
+        local status = entry.status
+        local state, color = stateOf(entry)
+        local lines = {
+            { state, color },
+            { worldText(status.world) },
+            { ("Fuel %s"):format(tostring(status.fuel)) },
+            { "Targets " .. ((status.targets or "") == "" and "all ores" or status.targets), (status.targets or "") ~= "" and colors.lime or nil },
+            { ("v%s%s"):format(tostring(status.version), outdated(status) and " (outdated)" or ""), outdated(status) and colors.orange or nil },
         }
-    end
-    local function poll()
-        rednet.send(id, { type = "command", command = "status", target = id }, PROTOCOL)
+        local job = activeJob(id)
+        if job then
+            lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
+        elseif results[id] and os.clock() - results[id].t < 120 then
+            lines[#lines + 1] = { results[id].text, results[id].ok and colors.lime or colors.red }
+        end
+        return lines
     end
     while true do
+        local actions = actionsFor(id)
         local options = {}
-        for _, action in ipairs(ACTIONS) do options[#options + 1] = action[1] end
-        poll()
-        local choice = choose(nameOf(id), options, info, nil, poll)
+        for _, action in ipairs(actions) do options[#options + 1] = { action[1], action[3] } end
+        local choice = choose(nameOf(id), options, info)
         if not choice then return end
-        ACTIONS[choice][2](id)
+        local current = actionsFor(id)
+        local action = current[choice] and current[choice][1] == actions[choice][1] and current[choice] or actions[choice]
+        action[2](id)
     end
 end
 
-local function latestBase()
-    local response = http.get("https://api.github.com/repos/tobfal/cc-stripminer/commits/main",
-        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
-    if response then
-        local sha = (response.readAll() or ""):match("^%x+")
-        response.close()
-        if sha and #sha >= 7 then return "https://raw.githubusercontent.com/tobfal/cc-stripminer/" .. sha .. "/" end
+local function sortedIds()
+    local ids = {}
+    for id in pairs(turtles) do ids[#ids + 1] = id end
+    table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
+    return ids
+end
+
+local function allMenu()
+    local ids = sortedIds()
+    if #ids == 0 then return notify("No turtles found yet.") end
+    local old = {}
+    for _, id in ipairs(ids) do
+        if outdated(turtles[id].status) then old[#old + 1] = id end
     end
-    return REPO
+    local options = {
+        { ("Update outdated (%d)"):format(#old), #old > 0 and colors.orange or colors.gray },
+        { ("Update all (%d)"):format(#ids) },
+        { "Pause all mining", colors.yellow },
+        { "Continue all paused", colors.lime },
+        { "Upload all logs" },
+    }
+    local choice = choose("All turtles", options, { ("Remote v%s"):format(version) })
+    if choice == 1 then
+        if #old == 0 then return notify("All turtles are on v" .. version .. ".") end
+        for _, id in ipairs(old) do startJob(id, "update") end
+    elseif choice == 2 then
+        for _, id in ipairs(ids) do startJob(id, "update") end
+    elseif choice == 3 then
+        for _, id in ipairs(ids) do
+            if turtles[id].status.phase ~= "idle" and turtles[id].status.phase ~= "paused" then startJob(id, "pause") end
+        end
+    elseif choice == 4 then
+        for _, id in ipairs(ids) do
+            if turtles[id].status.phase == "paused" then startJob(id, "resume", nil, "continue") end
+        end
+    elseif choice == 5 then
+        for _, id in ipairs(ids) do startJob(id, "log", nil, "log") end
+    end
 end
 
 local function changeGroup(first)
@@ -422,90 +626,85 @@ local function changeGroup(first)
     settings.save()
     PROTOCOL = groupProtocol()
     for id in pairs(turtles) do turtles[id] = nil end
+    ensureTimer()
 end
 
-local function updateRemote()
+local function drawList(ids, selected)
     clear()
-    print("Updating remote...")
-    local base = http and latestBase() or REPO
-    for _, path in ipairs({ "config.lua", "remote.lua" }) do
-        local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
-        local response = http and http.get(base .. path .. "?t=" .. stamp)
-        if not response then
-            print("Download failed: " .. path)
-        else
-            local body = response.readAll() or ""
-            response.close()
-            if load(body, path) then
-                local file = fs.open("/" .. path, "w")
-                file.write(body)
-                file.close()
-                print("Updated " .. path)
-            end
-        end
+    local group = settings.get("strip.group")
+    header(((group and group ~= "") and ("[" .. group .. "] ") or "") .. "Turtles", "v" .. version)
+    if #ids == 0 then
+        writeAt(1, 3, "No turtles found yet.", colors.lightGray)
+        writeAt(1, 4, "Searching...", colors.lightGray)
     end
-    sleep(1)
-    os.reboot()
+    local toastRows = drawToast()
+    local rows = math.floor((h - 2 - toastRows) / 2)
+    local offset = math.max(0, math.min(selected - rows, #ids - rows))
+    for i = offset + 1, math.min(#ids, offset + rows) do
+        local id = ids[i]
+        local entry = turtles[id]
+        local status = entry.status
+        local row = 2 + (i - offset - 1) * 2
+        local state, color = stateOf(entry)
+        local bg = i == selected and accentBg or colors.black
+        for r = row, row + 1 do
+            term.setCursorPos(1, r)
+            term.setBackgroundColor(bg)
+            term.clearLine()
+        end
+        local name = nameOf(id) .. (outdated(status) and "*" or "")
+        writeAt(1, row, name:sub(1, w - #state - 1), i == selected and accentFg or colors.white, bg)
+        writeAt(w - #state + 1, row, state, i == selected and accentFg or color, bg)
+        local detail = (" Y%s F%s %s"):format(type(status.world) == "table" and status.world.y or "?", tostring(status.fuel),
+            (status.targets or "") == "" and "all" or status.targets)
+        local job = activeJob(id)
+        if job then detail = " " .. job.label .. "..." end
+        writeAt(1, row + 1, detail, job and colors.yellow or (i == selected and accentFg or colors.lightGray), bg)
+    end
+    if toastRows == 0 then writeAt(1, h, "A:all U:upd G:grp Q:quit", colors.lightGray) end
+    return rows, offset
 end
 
 local function mainList()
-    refresh()
+    poll()
+    ensureTimer()
     local selected = 1
-    local timer = os.startTimer(5)
     while true do
-        local ids = {}
-        for id in pairs(turtles) do ids[#ids + 1] = id end
-        table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
+        local ids = sortedIds()
         if selected > #ids then selected = math.max(1, #ids) end
-        clear()
-        local group = settings.get("strip.group")
-        header(((group and group ~= "") and ("[" .. group .. "] ") or "") .. ("Turtles v%s"):format(version))
-        if #ids == 0 then
-            writeAt(1, 3, "No turtles found yet.")
-            writeAt(1, 4, "R refreshes.")
-        end
-        local rows = h - 3
-        local offset = math.max(0, math.min(selected - rows, #ids - rows))
-        for i = offset + 1, math.min(#ids, offset + rows) do
-            local id = ids[i]
-            local row = 2 + i - offset
-            local text = ("%s %s%s"):format(nameOf(id), summary(turtles[id].status), ageText(turtles[id]))
-            if i == selected then
-                term.setCursorPos(1, row)
-                term.setBackgroundColor(accentBg)
-                term.clearLine()
-                writeAt(1, row, "> " .. text, accentFg, accentBg)
-            else
-                writeAt(1, row, "  " .. text)
-            end
-        end
-        writeAt(1, h, "R:ref G:grp U:upd Q:quit", colors.lightGray)
+        local rows, offset = drawList(ids, selected)
         local event, a, b, c = os.pullEvent()
-        if event == "rednet_message" and c == PROTOCOL then
-            remember(a, b)
-        elseif event == "timer" and a == timer then
-            rednet.broadcast({ type = "command", command = "status" }, PROTOCOL)
-            timer = os.startTimer(5)
-        elseif event == "key" then
+        if event == "key" then
             if a == keys.up and #ids > 0 then
                 selected = selected == 1 and #ids or selected - 1
             elseif a == keys.down and #ids > 0 then
                 selected = selected % #ids + 1
             elseif (a == keys.enter or a == keys.numPadEnter) and ids[selected] then
                 turtleMenu(ids[selected])
-                timer = os.startTimer(1)
+            elseif a == keys.a then
+                allMenu()
             elseif a == keys.r then
-                refresh()
+                poll()
             elseif a == keys.u then
-                updateRemote()
+                local _, err = updateRemote(true)
+                notify("Update failed: " .. tostring(err))
             elseif a == keys.g then
                 changeGroup(false)
-                refresh()
+                poll()
             elseif a == keys.q then
                 clear()
                 return
             end
+        elseif event == "mouse_click" and c >= 2 then
+            local index = offset + math.floor((c - 2) / 2) + 1
+            if index <= math.min(#ids, offset + rows) and ids[index] then
+                selected = index
+                turtleMenu(ids[index])
+            end
+        else
+            handleEvent(event, a, b, c)
         end
+        ensureTimer()
     end
 end
 
