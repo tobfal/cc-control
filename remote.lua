@@ -94,6 +94,7 @@ local accentFg = isColor and colors.white or colors.black
 local turtles = {}
 local jobs = {}
 local results = {}
+local messages = {}
 local toast
 
 local function clear()
@@ -196,7 +197,11 @@ local function finish(job, ok, text, data)
     job.finished = os.clock()
     if job.silent then return end
     results[job.id] = { ok = ok, text = job.label .. ": " .. job.result, t = os.clock() }
-    toast = { ok = ok, text = nameOf(job.id) .. " " .. job.label .. ": " .. job.result, t = os.clock() }
+    local text = nameOf(job.id) .. " " .. job.label .. ": " .. job.result
+    table.insert(messages, 1, { ok = ok, text = text, time = os.date("%H:%M") })
+    while #messages > 40 do table.remove(messages) end
+    local burst = (toast and os.clock() - toast.t < 10) and (toast.burst or 1) + 1 or 1
+    toast = { ok = ok, text = text, t = os.clock(), burst = burst }
 end
 
 local function startJob(id, command, extra, label)
@@ -288,7 +293,9 @@ end
 
 local function drawToast()
     if toast and os.clock() - toast.t < 10 then
-        local lines = wrap(toast.text, w)
+        local text = toast.text
+        if (toast.burst or 1) > 1 then text = ("(+%d more, M) "):format(toast.burst - 1) .. text end
+        local lines = wrap(text, w)
         local color = toast.ok and colors.lime or colors.red
         local top = h - math.min(2, #lines) + 1
         for i = 1, math.min(2, #lines) do
@@ -588,6 +595,7 @@ local function allMenu()
         { "Pause all mining", colors.yellow },
         { "Continue all paused", colors.lime },
         { "Upload all logs" },
+        { "Messages" },
     }
     local choice = choose("All turtles", options, { ("Remote v%s"):format(version) })
     if choice == 1 then
@@ -605,6 +613,8 @@ local function allMenu()
         end
     elseif choice == 5 then
         for _, id in ipairs(ids) do startJob(id, "log", nil, "log") end
+    elseif choice == 6 then
+        messageView()
     end
 end
 
@@ -627,6 +637,43 @@ local function changeGroup(first)
     PROTOCOL = groupProtocol()
     for id in pairs(turtles) do turtles[id] = nil end
     ensureTimer()
+end
+
+local function messageView()
+    local offset = 0
+    while true do
+        local lines = {}
+        for _, message in ipairs(messages) do
+            for i, line in ipairs(wrap(message.time .. " " .. message.text, w)) do
+                lines[#lines + 1] = { line, message.ok and (i == 1 and colors.lime or colors.white) or colors.red }
+            end
+        end
+        clear()
+        header("Messages", tostring(#messages))
+        if #lines == 0 then writeAt(1, 3, "No results yet.", colors.lightGray) end
+        local rows = h - 2
+        offset = math.max(0, math.min(offset, #lines - rows))
+        for i = 1, rows do
+            local line = lines[offset + i]
+            if line then writeAt(1, 1 + i, line[1], line[2]) end
+        end
+        writeAt(1, h, "Up/Down scroll  Bksp back", colors.lightGray)
+        ensureTimer()
+        local event, a, b, c = os.pullEvent()
+        if event == "key" then
+            if a == keys.up then
+                offset = offset - 1
+            elseif a == keys.down then
+                offset = offset + 1
+            elseif a == keys.backspace or a == keys.m or a == keys.q then
+                return
+            end
+        elseif event == "mouse_scroll" then
+            offset = offset + a
+        else
+            handleEvent(event, a, b, c)
+        end
+    end
 end
 
 local function drawList(ids, selected)
@@ -661,7 +708,7 @@ local function drawList(ids, selected)
         if job then detail = " " .. job.label .. "..." end
         writeAt(1, row + 1, detail, job and colors.yellow or (i == selected and accentFg or colors.lightGray), bg)
     end
-    if toastRows == 0 then writeAt(1, h, "A:all U:upd G:grp Q:quit", colors.lightGray) end
+    if toastRows == 0 then writeAt(1, h, "A:all M:msg U:upd G Q", colors.lightGray) end
     return rows, offset
 end
 
@@ -683,6 +730,8 @@ local function mainList()
                 turtleMenu(ids[selected])
             elseif a == keys.a then
                 allMenu()
+            elseif a == keys.m then
+                messageView()
             elseif a == keys.r then
                 poll()
             elseif a == keys.u then
