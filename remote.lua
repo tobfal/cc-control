@@ -779,6 +779,7 @@ local function reactorActions(id)
     add("Auto restart: " .. (status.autoRestart and "on" or "off"), reactorAuto)
     add("Safety limits", reactorSettings)
     add("Events", reactorEvents)
+    add("Upload log", simple("log", "log"))
     add("Rename", rename)
     add(outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil)
     add("Reboot", simple("reboot"))
@@ -800,7 +801,11 @@ local function reactorMenu(id)
         lines[#lines + 1] = { ("Burn %s/%s set %s"):format(short(reactor.actual), short(reactor.maxBurn), short(reactor.burn)) }
         lines[#lines + 1] = { ("Fuel %s Cool %s Waste %s"):format(pct(reactor.fuel), pct(reactor.coolant), pct(reactor.waste)) }
         if boiler.online then lines[#lines + 1] = { ("Boil %s Water %s"):format(short(boiler.boil), pct(boiler.water)) } end
-        if turbine.online then lines[#lines + 1] = { ("%s FE/t  Energy %s"):format(short(turbine.production), pct(turbine.energy)) } end
+        if turbine.online then
+            lines[#lines + 1] = { ("Prod %s Used %s FE/t"):format(short(turbine.production), short(turbine.usage)) }
+            local net = (turbine.production or 0) - (turbine.usage or 0)
+            lines[#lines + 1] = { ("Net %s%s FE/t  Energy %s"):format(net >= 0 and "+" or "", short(net), pct(turbine.energy)), net >= 0 and colors.lime or colors.orange }
+        end
         local job = activeJob(id)
         if job then
             lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
@@ -957,7 +962,7 @@ local function drawReactorRow(id, row, bg, selectedRow)
     local name = nameOf(id) .. (outdated(status) and "*" or "")
     writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
     writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
-    local detail = (" %sK B%s E%s %sFE/t"):format(short(reactor.temp), short(reactor.actual), pct(turbine.energy), short(turbine.production))
+    local detail = (" %sK B%s E%s %s/%s"):format(short(reactor.temp), short(reactor.actual), pct(turbine.energy), short(turbine.production), short(turbine.usage))
     local job = activeJob(id)
     if job then detail = " " .. job.label .. "..." end
     writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)

@@ -11,6 +11,20 @@ local FLAP_WINDOW = 600
 local FLAP_COUNT = 3
 local LOG_FILE = "/reactor.log"
 local LOG_LIMIT = 65536
+local USAGE_WINDOW_MS = 5000
+local DATA_FILE = "/reactor_data.csv"
+local DATA_LIMIT = 196608
+local DATA_SECONDS = 10
+local UPLOAD_DATA = 160000
+local DATA_COLUMNS = {
+    { "mode" }, { "active", "reactor", "active" }, { "temp", "reactor", "temp" }, { "damage", "reactor", "damage" },
+    { "burn", "reactor", "burn" }, { "actual", "reactor", "actual" }, { "heating", "reactor", "heating" },
+    { "fuel", "reactor", "fuel" }, { "coolant", "reactor", "coolant" }, { "hot", "reactor", "heated" }, { "waste", "reactor", "waste" },
+    { "boil", "boiler", "boil" }, { "water", "boiler", "water" }, { "steam", "boiler", "steam" },
+    { "boilerHot", "boiler", "heated" }, { "boilerCooled", "boiler", "cooled" },
+    { "production", "turbine", "production" }, { "usage", "turbine", "usage" }, { "energy", "turbine", "energy" },
+    { "flow", "turbine", "flow" }, { "turbineSteam", "turbine", "steam" }, { "readMs" }, { "trip" },
+}
 
 local DEFAULTS = {
     maxTemp = 1000,
@@ -269,6 +283,27 @@ local function sample()
     return result
 end
 
+local energyHistory = {}
+
+local function trackUsage(d)
+    local t = d.turbine
+    if not t.online or type(t.stored) ~= "number" then
+        energyHistory = {}
+        return
+    end
+    local now = os.epoch("utc")
+    energyHistory[#energyHistory + 1] = { t = now, stored = t.stored, production = t.production or 0 }
+    while #energyHistory > 2 and now - energyHistory[2].t >= USAGE_WINDOW_MS do table.remove(energyHistory, 1) end
+    local first = energyHistory[1]
+    local ticks = (now - first.t) / 50
+    if ticks < 20 then return end
+    local produced = 0
+    for i = 2, #energyHistory do
+        produced = produced + energyHistory[i].production * (energyHistory[i].t - energyHistory[i - 1].t) / 50
+    end
+    t.usage = math.max(0, (produced - (t.stored - first.stored)) / ticks)
+end
+
 local function above(value, limit)
     return type(value) == "number" and value > limit
 end
@@ -437,6 +472,7 @@ local function tick()
         findDevices()
     end
     data = sample()
+    trackUsage(data)
     if data.boiler.online then seen.boiler = true end
     if data.turbine.online then seen.turbine = true end
     local active = data.reactor.active
@@ -501,7 +537,117 @@ local function tick()
     end
 end
 
-local function settingsList()
+local function csvValue(value)
+    if value == nil then return "" end
+    if value == true then return "1" end
+    if value == false then return "0" end
+    if type(value) == "number" then
+        if value == math.floor(value) then return ("%d"):format(value) end
+        return ("%.4g"):format(value)
+    end
+    return '"' .. tostring(value):gsub('"', "'") .. '"'
+end
+
+local function writeData()
+    if not data then return end
+    if fs.exists(DATA_FILE) and fs.getSize(DATA_FILE) > DATA_LIMIT then
+        if fs.exists(DATA_FILE .. ".old") then fs.delete(DATA_FILE .. ".old") end
+        fs.move(DATA_FILE, DATA_FILE .. ".old")
+    end
+    local fresh = not fs.exists(DATA_FILE)
+    local file = fs.open(DATA_FILE, "a")
+    if not file then return end
+    if fresh then
+        local names = { "time" }
+        for _, column in ipairs(DATA_COLUMNS) do names[#names + 1] = column[1] end
+        file.writeLine(table.concat(names, ","))
+    end
+    local values = { os.date("!%Y-%m-%d %H:%M:%S", math.floor(os.epoch("local") / 1000)) }
+    for _, column in ipairs(DATA_COLUMNS) do
+        local value
+        if column[1] == "mode" then
+            value = mode
+        elseif column[1] == "readMs" then
+            value = data.sampleMs
+        elseif column[1] == "trip" then
+            value = trip and trip.text or nil
+        else
+            value = data[column[2]][column[3]]
+        end
+        values[#values + 1] = csvValue(value)
+    end
+    file.writeLine(table.concat(values, ","))
+    file.close()
+end
+
+local function readFile(path, limit)
+    if not fs.exists(path) then return nil end
+    local file = fs.open(path, "r")
+    if not file then return nil end
+    local content = file.readAll() or ""
+    file.close()
+    if limit and #content > limit then
+        content = content:sub(#content - limit + 1)
+        content = content:sub((content:find("\n") or 0) + 1)
+    end
+    return content
+end
+
+local settingsList
+
+local function uploadLogs()
+    if not http then return false, "http is disabled" end
+    local out = fs.open("/upload.log", "w")
+    if not out then return false, "cannot write /upload.log" end
+    out.writeLine("===== reactor " .. tostring(os.getComputerLabel() or os.getComputerID()) .. " v" .. version .. " =====")
+    out.writeLine("mode " .. mode .. ", state " .. (data and select(1, stateOf()) or "?"))
+    for _, entry in ipairs(settingsList()) do out.writeLine(entry.label .. ": " .. entry.value) end
+    if data then
+        out.writeLine("===== current values =====")
+        for _, group in ipairs({ "reactor", "boiler", "turbine" }) do
+            local keys = {}
+            for key in pairs(data[group]) do keys[#keys + 1] = key end
+            table.sort(keys)
+            local parts = {}
+            for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. csvValue(data[group][key]) end
+            out.writeLine(group .. ": " .. table.concat(parts, " "))
+        end
+    end
+    for _, path in ipairs({ LOG_FILE .. ".old", LOG_FILE }) do
+        local content = readFile(path)
+        if content then
+            out.writeLine("===== " .. path .. " =====")
+            out.write(content)
+        end
+    end
+    local csv = readFile(DATA_FILE, UPLOAD_DATA)
+    if csv then
+        out.writeLine("===== " .. DATA_FILE .. " (every " .. DATA_SECONDS .. "s, newest last) =====")
+        local header = readFile(DATA_FILE)
+        header = header and header:match("^[^\n]+")
+        if header and csv:sub(1, #header) ~= header then out.writeLine(header) end
+        out.write(csv)
+    end
+    out.close()
+    local printed = {}
+    local function capture(...)
+        local values = table.pack(...)
+        for i = 1, values.n do printed[#printed + 1] = tostring(values[i]) end
+    end
+    local env = {
+        print = capture, write = capture, printError = capture,
+        shell = { resolve = function(path) return path end, getRunningProgram = function() return "pastebin" end },
+    }
+    os.run(env, "/rom/programs/http/pastebin.lua", "put", "/upload.log")
+    fs.delete("/upload.log")
+    local text = table.concat(printed, " ")
+    local code = text:match("pastebin%.com/(%w+)")
+    if not code then return false, "upload failed: " .. text end
+    addEvent("log uploaded, pastebin code " .. code, colors.lightBlue)
+    return true, code
+end
+
+function settingsList()
     local list = {}
     for _, entry in ipairs(LIMITS) do
         list[#list + 1] = { key = entry.key, label = entry.label, value = shown(entry, get(entry.key)), hint = HINTS[entry.kind] }
@@ -601,7 +747,7 @@ end
 
 local KNOWN = {
     status = true, start = true, stop = true, scram = true, burn = true, set = true,
-    config = true, name = true, update = true, reboot = true,
+    config = true, name = true, update = true, reboot = true, log = true,
 }
 local handled = {}
 
@@ -639,6 +785,9 @@ local function handle(id, message)
         respond(id, command, applySetting(message.key, message.value))
     elseif command == "config" then
         respond(id, command, true, "settings", { list = settingsList() })
+    elseif command == "log" then
+        local ok, code = uploadLogs()
+        respond(id, command, ok, ok and ("log uploaded, pastebin code " .. code) or code)
     elseif command == "name" then
         local name = tostring(message.value or "")
         if name == "" then return respond(id, command, false, "name expected") end
@@ -662,11 +811,16 @@ end
 
 local function controlLoop()
     local lastStatus = -100
+    local lastData = -100
     while true do
         local ok, err = pcall(tick)
         if not ok and err ~= lastError then
             lastError = err
             addEvent("error: " .. tostring(err), colors.red)
+        end
+        if os.clock() - lastData >= DATA_SECONDS then
+            lastData = os.clock()
+            pcall(writeData)
         end
         if modemSide and data and os.clock() - lastStatus >= STATUS_SECONDS then
             lastStatus = os.clock()
@@ -726,7 +880,7 @@ local function draw()
         line(y + 2, "Boiler  not found", colors.gray)
     end
     if t.online then
-        line(y + 3, ("Turbine %s FE/t  energy %s  flow %s mB/t"):format(short(t.production), pct(t.energy), short(t.flow)), colors.white)
+        line(y + 3, ("Turbine %s FE/t  used %s FE/t  energy %s"):format(short(t.production), short(t.usage), pct(t.energy)), colors.white)
     else
         line(y + 3, "Turbine not found", colors.gray)
     end
@@ -736,7 +890,7 @@ local function draw()
         local event = events[i]
         if event then line(top + i - 1, event.t .. " " .. event.text, event.color) end
     end
-    line(h, "S start X stop B burn A auto L limits N G U", colors.lightGray)
+    line(h, "S start X stop B burn A auto L limits P log N G U", colors.lightGray)
 end
 
 local function ask(prompt, hint)
@@ -805,6 +959,14 @@ local function uiLoop()
                     settings.set("strip.group", group)
                     settings.save()
                 end
+            elseif key == "p" then
+                term.clear()
+                term.setCursorPos(1, 1)
+                print("Uploading log...")
+                local ok, code = uploadLogs()
+                print(ok and ("Pastebin code: " .. code) or code)
+                print("Press any key")
+                os.pullEvent("char")
             elseif key == "u" then
                 term.clear()
                 term.setCursorPos(1, 1)

@@ -146,6 +146,7 @@ local function remember(id, message)
         burn = r.actual or 0,
         heating = r.heating or 0,
         production = t.production or 0,
+        usage = t.usage or 0,
         energy = (t.energy or 0) * 100,
     }
     if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
@@ -224,7 +225,7 @@ local function bar(x, y, w, ratio, color)
     if filled > 0 then fill(x, y, filled, 1, color) end
 end
 
-local function graph(x, y, w, h, history, field, color, title, unit)
+local function graph(x, y, w, h, history, field, color, title, unit, scale)
     fill(x, y, w, h, colors.black)
     if w < 4 or h < 2 then return end
     if #history == 0 then
@@ -239,6 +240,7 @@ local function graph(x, y, w, h, history, field, color, title, unit)
     for i = first, #history do values[#values + 1] = history[i][field] or 0 end
     local hi = 0
     for _, value in ipairs(values) do hi = math.max(hi, value) end
+    if scale then hi = math.max(hi, scale) end
     if hi <= 0 then hi = 1 end
     local heights = {}
     local offset = pw - #values
@@ -338,11 +340,13 @@ local function drawTurbine(status, x, y, w, h)
     local t = status.turbine or {}
     panel(x, y, w, "TURBINE", t.online, colors.yellow)
     if not t.online then return end
+    local net = (t.production or 0) - (t.usage or 0)
     row(x, y + 2, w, "Production", short(t.production) .. " FE/t", colors.lime)
-    row(x, y + 3, w, "Max", short(t.maxProduction) .. " FE/t", colors.lightGray)
-    row(x, y + 4, w, "Flow", ("%s / %s"):format(short(t.flow), short(t.maxFlow)))
-    row(x, y + 5, w, "Stored", short(t.stored) .. " FE")
-    local gy = y + 7
+    row(x, y + 3, w, "Usage", short(t.usage) .. " FE/t", colors.orange)
+    row(x, y + 4, w, "Net", (net >= 0 and "+" or "") .. short(net) .. " FE/t", net >= 0 and colors.lime or colors.red)
+    row(x, y + 5, w, "Flow", ("%s / %s"):format(short(t.flow), short(t.maxFlow)))
+    row(x, y + 6, w, "Stored", short(t.stored) .. " FE")
+    local gy = y + 8
     if gy + 3 <= y + h then
         gauge(x, gy, w, "Energy", t.energy, colors.lime)
         gauge(x, gy + 2, w, "Steam", t.steam, colors.lightGray, (t.steam or 0) > 0.8)
@@ -429,8 +433,14 @@ local function draw()
         local half = math.floor((graphW - 2) / 2)
         graph(2, gy, half, graphH, entry.history, "temp", colors.red, "Temperature", "K")
         graph(4 + half, gy, half, graphH, entry.history, "burn", colors.orange, "Burn rate", " mB/t")
-        graph(2, gy + graphH, half, graphH, entry.history, "production", colors.lime, "Production", " FE/t")
-        graph(4 + half, gy + graphH, half, graphH, entry.history, "energy", colors.yellow, "Turbine energy", "%")
+        local power = 0
+        local first = math.max(1, #entry.history - half * 2 + 1)
+        for i = first, #entry.history do
+            local sampleEntry = entry.history[i]
+            power = math.max(power, sampleEntry.production or 0, sampleEntry.usage or 0)
+        end
+        graph(2, gy + graphH, half, graphH, entry.history, "production", colors.lime, "Production", " FE/t", power)
+        graph(4 + half, gy + graphH, half, graphH, entry.history, "usage", colors.orange, "Usage", " FE/t", power)
         drawEvents(status, mw - eventsW, gy, eventsW, mh - gy + 1)
     else
         drawEvents(status, 2, gy, mw - 2, mh - gy + 1)

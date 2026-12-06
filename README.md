@@ -151,9 +151,17 @@ With "Auto restart" on (default) the reactor starts again "Restart delay" second
 
 "Stop" (remote, X on the computer) switches the reactor off for good, it does not restart until it is started again. SCRAM in the reactor GUI or a redstone stop counts as "stop" too, starting it in the GUI switches the program back to automatic.
 
+### Power usage
+
+The turbine has no method for its output, so the computer works it out: usage = power produced minus the change of the turbine's stored energy, averaged over 5 seconds. It is shown as "used" on the computer, "Prod / Used / Net" in the remote and "Usage" and "Net" on the display. It only counts power taken from the turbine itself, not from an energy cube or induction matrix behind it.
+
 ### Computer keys
 
-S start, X stop, B burn rate, A auto restart on/off, L limits, N name, G group, U update. The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
+S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update. The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
+
+### Logs
+
+Events go to `/reactor.log`, and every 10 seconds a line with all values (mode, temperatures, burn rate, fill levels, boil rate, production, usage, energy, read time and SCRAM reason) goes to `/reactor_data.csv`, a few hours per file before it moves to `.old`. "Upload log" in the reactor's remote menu, or P on the computer, puts the settings, the current values, both event logs and the newest part of the data log on pastebin and shows the code (also under M in the remote).
 
 ### Remote
 
@@ -171,7 +179,7 @@ A computer with an advanced monitor (5x3 or bigger is best) and a wireless or en
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 reactordisplay
 ```
 
-The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and turbine energy (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
 
 ## Logs and diagnostics
 
