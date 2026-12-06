@@ -3,6 +3,10 @@ local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
 local HISTORY_SIZE = 540
 local SAMPLE_SECONDS = 20
 local RATE_SECONDS = 300
+local OFFLINE_SECONDS = 180
+local LOW_FUEL = 2000
+local ORES_REFRESH = 60
+local UPDATE_CHECK = 1800
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 
 local PHASE_COLORS = {
@@ -20,6 +24,56 @@ local monitor = peripheral.find("monitor")
 if not monitor then
     print("No monitor found. Attach an advanced monitor.")
     return
+end
+
+local function latestSha()
+    if not http then return nil end
+    local response = http.get("https://api.github.com/repos/tobfal/cc-stripminer/commits/main",
+        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    if not response then return nil end
+    local sha = (response.readAll() or ""):match("^%x+")
+    response.close()
+    if sha and #sha >= 7 then return sha end
+    return nil
+end
+
+local function selfUpdate(force)
+    local sha = latestSha()
+    if not sha then return false end
+    local known = settings.get("strip.dashboardSha")
+    if not force and known == nil then
+        settings.set("strip.dashboardSha", sha)
+        settings.save()
+        return false
+    end
+    if not force and known == sha then return false end
+    monitor.setBackgroundColor(colors.black)
+    monitor.clear()
+    monitor.setCursorPos(2, 2)
+    monitor.setTextColor(colors.yellow)
+    monitor.write("Updating dashboard...")
+    local base = "https://raw.githubusercontent.com/tobfal/cc-stripminer/" .. sha .. "/"
+    local bodies = {}
+    for _, path in ipairs({ "config.lua", "dashboard.lua" }) do
+        local response = http.get(base .. path)
+        if not response then return false end
+        local body = response.readAll() or ""
+        response.close()
+        if not load(body, path) then return false end
+        bodies[path] = body
+    end
+    for path, body in pairs(bodies) do
+        local file = fs.open("/" .. path, "w")
+        file.write(body)
+        file.close()
+    end
+    settings.set("strip.dashboardSha", sha)
+    settings.save()
+    return true
+end
+
+if selfUpdate(false) then
+    os.reboot()
 end
 
 local modemSide
@@ -59,41 +113,51 @@ local win = window.create(monitor, 1, 1, mw, mh, false)
 local turtles = {}
 local selected
 local buttons = {}
+local blink = false
 
 local function remember(id, message)
     if type(message) ~= "table" then return end
-    if message.type == "status" then
-        local entry = turtles[id] or { history = {} }
-        entry.status = message
-        entry.seen = now()
-        local stats = message.stats or {}
-        local last = entry.history[#entry.history]
-        if last and ((stats.ores or 0) < last.ores or (stats.moves or 0) < last.moves) then
-            entry.history = {}
-            last = nil
+    if message.type == "result" and message.command == "ores" then
+        local entry = turtles[id]
+        if entry and type(message.ores) == "table" then
+            entry.ores = message.ores
+            entry.oresAt = now()
+            if type(message.targets) == "string" then entry.status.targets = message.targets end
         end
-        if not last or now() - last.t >= SAMPLE_SECONDS then
-            local sample = {
-                t = now(),
-                fuel = type(message.fuel) == "number" and message.fuel or 0,
-                ores = stats.ores or 0,
-                moves = stats.moves or 0,
-                z = message.position or 0,
-                rate = 0,
-            }
-            local base
-            for i = #entry.history, 1, -1 do
-                base = entry.history[i]
-                if sample.t - base.t >= RATE_SECONDS then break end
-            end
-            if base and sample.t > base.t then
-                sample.rate = (sample.ores - base.ores) / ((sample.t - base.t) / 60)
-            end
-            entry.history[#entry.history + 1] = sample
-            if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
-        end
-        turtles[id] = entry
+        return
     end
+    if message.type ~= "status" then return end
+    local entry = turtles[id] or { history = {} }
+    entry.status = message
+    entry.seen = now()
+    turtles[id] = entry
+    local stats = message.stats
+    if type(stats) ~= "table" then return end
+    local last = entry.history[#entry.history]
+    if last and ((stats.ores or 0) < last.ores or (stats.moves or 0) < last.moves) then
+        entry.history = {}
+        last = nil
+    end
+    if last and now() - last.t < SAMPLE_SECONDS then return end
+    local sample = {
+        t = now(),
+        fuel = type(message.fuel) == "number" and message.fuel or 0,
+        ores = stats.ores or 0,
+        moves = stats.moves or 0,
+        z = message.position or 0,
+        y = type(message.world) == "table" and message.world.y or 0,
+        rate = 0,
+    }
+    local base
+    for i = #entry.history, 1, -1 do
+        base = entry.history[i]
+        if sample.t - base.t >= RATE_SECONDS then break end
+    end
+    if base and sample.t > base.t then
+        sample.rate = (sample.ores - base.ores) / ((sample.t - base.t) / 60)
+    end
+    entry.history[#entry.history + 1] = sample
+    if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
 end
 
 local DATA_FILE = "/dashboard.dat"
@@ -113,6 +177,7 @@ local function loadData()
     file.close()
     if type(data) == "table" and data.group == settings.get("strip.group") and type(data.turtles) == "table" then
         turtles = data.turtles
+        for _, entry in pairs(turtles) do entry.oresAsked = nil end
     end
 end
 
@@ -139,6 +204,13 @@ local function text(x, y, value, fg, bg)
     win.write(tostring(value):sub(1, mw - x + 1))
 end
 
+local function clip(value, width)
+    value = tostring(value)
+    if #value <= width then return value end
+    if width <= 2 then return value:sub(1, width) end
+    return value:sub(1, width - 2) .. ".."
+end
+
 local function button(x, y, label, color, action)
     local width = #label + 2
     fill(x, y, width, 1, color)
@@ -154,36 +226,67 @@ local function fuelRatio(status)
     return math.min(1, fuel / limit)
 end
 
-local function bar(x, y, w, ratio, color)
+local function bar(x, y, w, ratio, color, back)
+    if w <= 0 then return end
     local filled = math.floor(w * ratio + 0.5)
-    fill(x, y, w, 1, colors.gray)
+    fill(x, y, w, 1, back or colors.gray)
     if filled > 0 then fill(x, y, filled, 1, color) end
 end
 
-local function age(entry)
-    local seconds = math.floor(now() - entry.seen)
+local function duration(seconds)
+    seconds = math.max(0, math.floor(seconds))
     if seconds < 60 then return seconds .. "s" end
-    return math.floor(seconds / 60) .. "m"
+    if seconds < 3600 then return math.floor(seconds / 60) .. "m" end
+    return ("%dh%02dm"):format(math.floor(seconds / 3600), math.floor(seconds % 3600 / 60))
 end
 
 local function worldText(world)
-    if type(world) ~= "table" then return "pos unknown" end
-    return ("%d %d %d %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
+    if type(world) ~= "table" then return "position unknown" end
+    return ("X %d  Y %d  Z %d  %s"):format(world.x, world.y, world.z, FACINGS[world.facing] or "?")
+end
+
+local function oreRate(entry)
+    local last = entry.history[#entry.history]
+    if not last or entry.status.phase ~= "mining" then return 0 end
+    return last.rate or 0
+end
+
+local function alertOf(entry)
+    local status = entry.status
+    local quiet = now() - entry.seen
+    if quiet > OFFLINE_SECONDS then return "NO SIGNAL " .. duration(quiet), colors.gray end
+    if status.phase == "chest_full" then return "CHEST FULL", colors.red end
+    if status.phase == "waiting" then return "OUT OF FUEL", colors.orange end
+    if type(status.fuel) == "number" and status.fuel < LOW_FUEL and status.phase ~= "idle" then
+        return "LOW FUEL", colors.yellow
+    end
+    if status.chest == false then return "NO CHEST", colors.red end
+    return nil
+end
+
+local function targetsText(status)
+    local value = status.targets
+    if type(value) ~= "string" or value == "" then return "all ores", colors.lightGray end
+    return value:gsub(",", ", "), colors.lime
 end
 
 local function blitColor(color)
     return colors.toBlit(color)
 end
 
-local function spanText(seconds)
-    if seconds < 120 then return math.floor(seconds) .. "s" end
-    if seconds < 7200 then return math.floor(seconds / 60) .. "m" end
-    return ("%.1fh"):format(seconds / 3600)
+local function number(value)
+    if value == math.floor(value) or math.abs(value) >= 100 then return ("%d"):format(math.floor(value + 0.5)) end
+    return ("%.1f"):format(value)
 end
 
 local function graph(x, y, w, h, history, field, color, title, fromZero)
     fill(x, y, w, h, colors.black)
     if w < 2 or h < 2 then return end
+    if #history == 0 then
+        text(x, y, title, colors.white, colors.black)
+        text(x, y + 1, "no data yet, only sampled while mining", colors.gray, colors.black)
+        return
+    end
     local plotY, rows = y + 1, h - 1
     local pw, ph = w * 2, rows * 3
     local first = math.max(1, #history - pw + 1)
@@ -203,7 +306,7 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
             hi = lo + minSpan
         else
             local mid = (hi + lo) / 2
-            lo, hi = mid - 5, mid + 5
+            lo, hi = mid - minSpan / 2, mid + minSpan / 2
         end
     end
     local heights = {}
@@ -212,6 +315,7 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
         heights[offset + i] = math.max(1, math.floor((value - lo) / (hi - lo) * ph + 0.5))
     end
     local on, off = blitColor(color), blitColor(colors.black)
+    local weights = { 1, 2, 4, 8, 16 }
     for row = 0, rows - 1 do
         local chars, fgs, bgs = {}, {}, {}
         for col = 0, w - 1 do
@@ -219,67 +323,81 @@ local function graph(x, y, w, h, history, field, color, title, fromZero)
             for py = 0, 2 do
                 local fromBottom = ph - (row * 3 + py)
                 for px = 0, 1 do
-                    local height = heights[col * 2 + px + 1] or 0
-                    pixels[#pixels + 1] = height >= fromBottom
+                    pixels[#pixels + 1] = (heights[col * 2 + px + 1] or 0) >= fromBottom
                 end
             end
             local invert = pixels[6]
             local code = 128
-            local weights = { 1, 2, 4, 8, 16 }
             for i = 1, 5 do
                 if pixels[i] ~= invert then code = code + weights[i] end
             end
-            local fg, bg = on, off
-            if invert then fg, bg = off, on end
             chars[#chars + 1] = string.char(code)
-            fgs[#fgs + 1] = fg
-            bgs[#bgs + 1] = bg
+            fgs[#fgs + 1] = invert and off or on
+            bgs[#bgs + 1] = invert and on or off
         end
         if plotY + row <= mh then
             win.setCursorPos(x, plotY + row)
             win.blit(table.concat(chars), table.concat(fgs), table.concat(bgs))
         end
     end
-    local function number(value)
-        if value == math.floor(value) or math.abs(value) >= 100 then return ("%d"):format(math.floor(value + 0.5)) end
-        return ("%.1f"):format(value)
-    end
     local head = ("%s %s"):format(title, number(current))
-    local range = number(lo) .. ".." .. number(hi)
     text(x, y, head, colors.white, colors.black)
     if #history >= 2 then
-        local seconds = history[#history].t - history[first].t
-        local right = range .. "  last " .. spanText(seconds)
+        local right = number(lo) .. ".." .. number(hi) .. "  last " .. duration(history[#history].t - history[first].t)
         if #head + #right + 2 <= w then text(x + w - #right, y, right, colors.lightGray, colors.black) end
     end
 end
 
-local function oreRate(history)
-    local last = history[#history]
-    return last and last.rate or 0
+local function cardHeader(id, x, y, w)
+    local entry = turtles[id]
+    local status = entry.status
+    local phase = tostring(status.phase or "?")
+    local alert, alertColor = alertOf(entry)
+    local color = alertColor or PHASE_COLORS[phase] or colors.white
+    local label = alert or (phase:upper():gsub("_", " ") .. (status.saved and (" (" .. status.saved .. ")") or ""))
+    local fg = colors.black
+    if alert and alertColor ~= colors.gray and blink then
+        color, fg = colors.black, alertColor
+    end
+    fill(x, y, w, 1, color)
+    text(x + 1, y, clip(nameOf(id), w - #label - 3), fg, color)
+    text(x + w - #label - 1, y, label, fg, color)
+end
+
+local function fuelLine(status, x, y, w)
+    local fuelText = tostring(status.fuel)
+    text(x, y, "Fuel", colors.lightGray)
+    local barColor = (type(status.fuel) == "number" and status.fuel < LOW_FUEL) and colors.red or colors.orange
+    bar(x + 5, y, w - 6 - #fuelText, fuelRatio(status), barColor)
+    text(x + w - #fuelText, y, fuelText, colors.white)
 end
 
 local function drawCard(id, x, y, w, h)
     local entry = turtles[id]
     local status = entry.status
     local stats = status.stats or {}
-    local phase = tostring(status.phase or "?")
-    local stale = now() - entry.seen > 120
-    local color = stale and colors.gray or (PHASE_COLORS[phase] or colors.white)
     fill(x, y, w, h, colors.black)
-    fill(x, y, w, 1, color)
-    text(x + 1, y, nameOf(id), colors.black, color)
-    local badge = phase:upper() .. (status.saved and (" (" .. status.saved .. ")") or "")
-    text(x + w - #badge - 1, y, badge, colors.black, color)
-    local fuelText = tostring(status.fuel)
-    text(x + 1, y + 1, "Fuel", colors.lightGray)
-    bar(x + 6, y + 1, w - 8 - #fuelText, fuelRatio(status), colors.orange)
-    text(x + w - #fuelText - 1, y + 1, fuelText, colors.white)
-    text(x + 1, y + 2, worldText(status.world), colors.white)
-    text(x + 1, y + 3, ("Ores %d  Scans %d  Unl %d"):format(stats.ores or 0, stats.scans or 0, stats.unloads or 0), colors.white)
-    text(x + 1, y + 4, ("Moves %d  %.1f ores/min"):format(stats.moves or 0, oreRate(entry.history)), colors.white)
-    text(x + 1, y + 5, ("v%s  run %dm  seen %s"):format(tostring(status.version), stats.minutes or 0, age(entry)), colors.lightGray)
-    if h >= 9 then graph(x + 1, y + 6, w - 2, h - 6, entry.history, "fuel", colors.orange, "Fuel") end
+    cardHeader(id, x, y, w)
+    local targets, targetColor = targetsText(status)
+    text(x + 1, y + 1, "Targets", colors.lightGray)
+    text(x + 9, y + 1, clip(targets, w - 10), targetColor)
+    text(x + 1, y + 2, clip(worldText(status.world), w - 2), colors.white)
+    fuelLine(status, x + 1, y + 3, w - 2)
+    local rate = oreRate(entry)
+    text(x + 1, y + 4, ("Ores %d"):format(stats.ores or 0), colors.white)
+    local rateText = ("%.1f/min"):format(rate)
+    text(x + w - #rateText - 1, y + 4, rateText, rate > 0 and colors.lime or colors.lightGray)
+    text(x + 1, y + 5, clip(("Scans %d  Unloads %d  Moves %d"):format(stats.scans or 0, stats.unloads or 0, stats.moves or 0), w - 2), colors.lightGray)
+    local footer = ("v%s  run %s  seen %s"):format(tostring(status.version), duration((stats.minutes or 0) * 60), duration(now() - entry.seen))
+    text(x + 1, y + 6, clip(footer, w - 2), colors.gray)
+    local free = h - 8
+    if free >= 8 then
+        local half = math.floor(free / 2)
+        graph(x + 1, y + 8, w - 2, half, entry.history, "rate", colors.lime, "Ores/min", "rate")
+        graph(x + 1, y + 8 + half, w - 2, free - half, entry.history, "fuel", colors.orange, "Fuel")
+    elseif free >= 3 then
+        graph(x + 1, y + 8, w - 2, free, entry.history, "rate", colors.lime, "Ores/min", "rate")
+    end
     buttons[#buttons + 1] = { x1 = x, y1 = y, x2 = x + w - 1, y2 = y + h - 1, action = function() selected = id end }
 end
 
@@ -299,6 +417,37 @@ local function sortedIds()
     return ids
 end
 
+local function drawSummary(ids)
+    fill(1, 2, mw, 1, colors.gray)
+    local counts, order = {}, {}
+    local totalRate, totalOres = 0, 0
+    for _, id in ipairs(ids) do
+        local entry = turtles[id]
+        local alert, color = alertOf(entry)
+        local key = alert and alert:match("^(%u+ ?%u*)") or tostring(entry.status.phase or "?"):gsub("_", " ")
+        if alert and alert:find("^NO SIGNAL") then key = "NO SIGNAL" end
+        key = key:lower()
+        if not counts[key] then
+            counts[key] = { n = 0, color = color or PHASE_COLORS[entry.status.phase] or colors.white }
+            order[#order + 1] = key
+        end
+        counts[key].n = counts[key].n + 1
+        totalRate = totalRate + oreRate(entry)
+        totalOres = totalOres + ((entry.status.stats or {}).ores or 0)
+    end
+    local x = 2
+    text(x, 2, ("%d turtles"):format(#ids), colors.white, colors.gray)
+    x = x + #tostring(#ids) + 10
+    for _, key in ipairs(order) do
+        local label = (" %d %s "):format(counts[key].n, key)
+        if x + #label > mw - 30 then break end
+        text(x, 2, label, colors.black, counts[key].color)
+        x = x + #label + 1
+    end
+    local right = ("%.1f ores/min  %d ores"):format(totalRate, totalOres)
+    text(mw - #right, 2, right, colors.white, colors.gray)
+end
+
 local function drawOverview()
     drawHeader("Strip Miner Control")
     local ids = sortedIds()
@@ -306,32 +455,62 @@ local function drawOverview()
         text(2, 3, "Waiting for turtles...", colors.lightGray)
         return
     end
-    local columns = math.max(1, math.floor((mw + 1) / 31))
+    drawSummary(ids)
+    local columns = math.max(1, math.min(#ids, math.floor((mw + 1) / 31)))
     local cardW = math.floor((mw + 1) / columns) - 1
     local rowsNeeded = math.ceil(#ids / columns)
-    local space = mh - 3
-    local cardH = math.floor(space / rowsNeeded) - 1
-    cardH = math.max(6, math.min(24, cardH))
+    local cardH = math.floor((mh - 3) / rowsNeeded) - 1
+    cardH = math.max(7, math.min(30, cardH))
     local hidden = 0
     for i, id in ipairs(ids) do
         local col = (i - 1) % columns
         local row = math.floor((i - 1) / columns)
         local x = 1 + col * (cardW + 1)
-        local y = 3 + row * (cardH + 1)
-        if y + cardH - 1 <= mh - 1 then
+        local y = 4 + row * (cardH + 1)
+        if y + cardH - 1 <= mh then
             drawCard(id, x, y, cardW, cardH)
         else
             hidden = hidden + 1
         end
     end
-    if hidden > 0 then text(2, mh - 1, ("+%d more turtles, use a bigger monitor"):format(hidden), colors.orange) end
-    local totalOres, mining = 0, 0
-    for _, id in ipairs(ids) do
-        local status = turtles[id].status
-        totalOres = totalOres + ((status.stats or {}).ores or 0)
-        if status.phase == "mining" then mining = mining + 1 end
+    if hidden > 0 then text(2, mh, ("+%d more turtles, use a bigger monitor"):format(hidden), colors.orange) end
+end
+
+local function drawOres(entry, x, y, w, h)
+    text(x, y, "Ores seen in scans", colors.white)
+    if h < 2 then return end
+    local ores = entry.ores
+    if type(ores) ~= "table" then
+        text(x, y + 1, "asking the turtle...", colors.gray)
+        text(x, y + 2, "(mining: at next check-in)", colors.gray)
+        return
     end
-    text(2, 2, ("%d turtles, %d mining, %d ores this session  (tap a card)"):format(#ids, mining, totalOres), colors.lightGray)
+    local list, total = {}, 0
+    for name, count in pairs(ores) do
+        list[#list + 1] = { name = name, count = count }
+        total = total + count
+    end
+    if #list == 0 then
+        text(x, y + 1, "no scans yet", colors.gray)
+        return
+    end
+    table.sort(list, function(a, b) return a.count > b.count end)
+    local targets = {}
+    for name in tostring(entry.status.targets or ""):gmatch("[^,%s]+") do targets[name] = true end
+    local nameW = math.min(14, math.floor(w / 3))
+    local max = list[1].count
+    local rows = math.min(#list, h - 1)
+    for i = 1, rows do
+        local item = list[i]
+        local row = y + i
+        local color = targets[item.name] and colors.lime or colors.lightBlue
+        local share = ("%d%%"):format(math.floor(item.count / total * 100 + 0.5))
+        text(x, row, clip(item.name, nameW), targets[item.name] and colors.lime or colors.white)
+        local barW = w - nameW - #share - 2
+        bar(x + nameW + 1, row, barW, item.count / max, color, colors.black)
+        text(x + w - #share, row, share, colors.lightGray)
+    end
+    if #list > rows then text(x, y + h, ("+%d more"):format(#list - rows), colors.gray) end
 end
 
 local function drawDetail(id)
@@ -341,20 +520,50 @@ local function drawDetail(id)
         return drawOverview()
     end
     local status = entry.status
+    local stats = status.stats or {}
     drawHeader(nameOf(id))
-    local infoW = math.min(30, math.floor(mw / 3))
-    drawCard(id, 1, 3, infoW, 7)
-    buttons[#buttons] = nil
-    local y = 11
-    text(1, y, "Pattern: " .. tostring(status.mode or status.pattern or "?"), colors.lightGray)
-    text(1, y + 1, "Chest: " .. tostring(status.chest) .. "  Scanner: " .. tostring(status.scanner), colors.lightGray)
-    text(1, y + 2, "Free slots: " .. tostring(status.freeSlots or "?"), colors.lightGray)
+    local infoW = math.max(30, math.min(44, math.floor(mw * 0.4)))
+    cardHeader(id, 1, 3, infoW)
+    local lines = {}
+    local function line(label, value, color)
+        lines[#lines + 1] = { label, value, color }
+    end
+    local targets, targetColor = targetsText(status)
+    line("Targets", targets, targetColor)
+    line("Position", worldText(status.world))
+    line("Ores", ("%d  (%.1f/min)"):format(stats.ores or 0, oreRate(entry)))
+    line("Scans", ("%d   Unloads %d"):format(stats.scans or 0, stats.unloads or 0))
+    line("Moves", ("%d   Distance %d"):format(stats.moves or 0, status.position or 0))
+    line("Fuel taken", tostring(stats.fuelTaken or 0))
+    line("Run time", duration((stats.minutes or 0) * 60))
+    line("Last seen", duration(now() - entry.seen) .. " ago")
+    line("Pattern", tostring(status.mode or status.pattern or "?"))
+    line("Equipment", ("chest %s  scanner %s"):format(status.chest and "yes" or "NO", status.scanner and "yes" or "no"),
+        status.chest == false and colors.red or nil)
+    line("Free slots", tostring(status.freeSlots or "?"))
+    line("Version", tostring(status.version))
+    for i, item in ipairs(lines) do
+        text(2, 3 + i, item[1], colors.lightGray)
+        text(13, 3 + i, clip(item[2], infoW - 13), item[3] or colors.white)
+    end
+    local fuelY = 4 + #lines
+    fuelLine(status, 2, fuelY, infoW - 2)
+    local oresY = fuelY + 2
+    drawOres(entry, 2, oresY, infoW - 2, mh - oresY)
     local graphX = infoW + 2
     local graphW = mw - graphX
-    local graphH = math.max(4, math.floor((mh - 5) / 3) - 1)
-    graph(graphX, 3, graphW, graphH, entry.history, "fuel", colors.orange, "Fuel")
-    graph(graphX, 4 + graphH, graphW, graphH, entry.history, "rate", colors.lime, "Ores/min", "rate")
-    graph(graphX, 5 + 2 * graphH, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance", true)
+    local count = mh - 3 >= 4 * 6 and 4 or 3
+    local graphH = math.floor((mh - 2) / count) - 1
+    local gy = 3
+    graph(graphX, gy, graphW, graphH, entry.history, "rate", colors.lime, "Ores/min", "rate")
+    gy = gy + graphH + 1
+    graph(graphX, gy, graphW, graphH, entry.history, "fuel", colors.orange, "Fuel")
+    gy = gy + graphH + 1
+    graph(graphX, gy, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance", true)
+    if count == 4 then
+        gy = gy + graphH + 1
+        graph(graphX, gy, graphW, graphH, entry.history, "y", colors.magenta, "Height Y")
+    end
     button(mw - 7, 2, "Back", colors.lightGray, function() selected = nil end)
 end
 
@@ -371,30 +580,49 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
 end
 
+local function askOres(id)
+    local entry = turtles[id]
+    if not entry then return end
+    if entry.oresAt and now() - entry.oresAt < ORES_REFRESH then return end
+    if entry.oresAsked and now() - entry.oresAsked < 5 then return end
+    entry.oresAsked = now()
+    rednet.send(id, { type = "command", command = "ores", target = id, seq = math.random(1, 2 ^ 30) }, protocol())
+end
+
 loadData()
 poll()
-local pollTimer = os.startTimer(5)
-local polls = 0
+local tickTimer = os.startTimer(1)
+local ticks = 0
+local lastUpdateCheck = now()
 draw()
 while true do
     local event, a, b, c = os.pullEvent()
     if event == "rednet_message" and c == protocol() then
         remember(a, b)
-        draw()
-    elseif event == "timer" and a == pollTimer then
-        poll()
-        pollTimer = os.startTimer(5)
-        polls = polls + 1
-        if polls % 12 == 0 then saveData() end
+    elseif event == "timer" and a == tickTimer then
+        tickTimer = os.startTimer(1)
+        ticks = ticks + 1
+        blink = not blink
+        if ticks % 5 == 0 then poll() end
+        if selected then askOres(selected) end
+        if ticks % 60 == 0 then saveData() end
+        if now() - lastUpdateCheck > UPDATE_CHECK then
+            lastUpdateCheck = now()
+            if selfUpdate(false) then
+                saveData()
+                os.reboot()
+            end
+        end
         draw()
     elseif event == "monitor_touch" then
         for i = #buttons, 1, -1 do
             local btn = buttons[i]
-            if a and b >= btn.x1 and b <= btn.x2 and c >= btn.y1 and c <= btn.y2 then
+            if b >= btn.x1 and b <= btn.x2 and c >= btn.y1 and c <= btn.y2 then
                 btn.action()
                 break
             end
         end
+        if selected then askOres(selected) end
         draw()
     elseif event == "monitor_resize" then
         mw, mh = monitor.getSize()
@@ -406,6 +634,10 @@ while true do
         monitor.setBackgroundColor(colors.black)
         monitor.clear()
         return
+    elseif event == "key" and a == keys.u then
+        saveData()
+        if selfUpdate(true) then os.reboot() end
+        draw()
     elseif event == "key" and a == keys.g then
         term.clear()
         term.setCursorPos(1, 1)
