@@ -10,7 +10,7 @@ local PROTOCOL = groupProtocol()
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
-local ALWAYS_WAIT = { log = true, ores = true }
+local ALWAYS_WAIT = { log = true, ores = true, config = true }
 local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30 }
 
 local PHASE_COLORS = {
@@ -449,10 +449,34 @@ local function orePicker(id)
     startJob(id, "set", { key = "targets", value = value }, "targets " .. (value == "" and "all" or value))
 end
 
+local function settingText(value)
+    if value == true then return "on" end
+    if value == false then return "off" end
+    if value == nil then return "?" end
+    if value == "" then return "-" end
+    return tostring(value)
+end
+
 local function settingsMenu(id)
+    local request = startJob(id, "config", nil, "settings")
+    request.silent = true
+    local job = waitJob(request, "Loading settings")
+    local values = job and job.state == "done" and type(job.data) == "table" and job.data.values or nil
     local options = {}
-    for _, entry in ipairs(SETTINGS) do options[#options + 1] = entry.label end
-    local choice = choose("Settings: " .. nameOf(id), options)
+    for _, entry in ipairs(SETTINGS) do
+        if values then
+            local value = settingText(values[entry.key])
+            if entry.key == "targets" and value == "-" then value = "all" end
+            local room = w - 4 - #entry.label
+            if #value > room then value = value:sub(1, math.max(1, room - 2)) .. ".." end
+            options[#options + 1] = entry.label .. string.rep(" ", math.max(1, w - 3 - #entry.label - #value)) .. value
+        else
+            options[#options + 1] = entry.label
+        end
+    end
+    local info = nil
+    if not values then info = { { "current values unknown", colors.gray } } end
+    local choice = choose("Settings: " .. nameOf(id), options, info)
     if not choice then return end
     local entry = SETTINGS[choice]
     if entry.picker then return orePicker(id) end
@@ -503,6 +527,49 @@ local function rename(id)
     startJob(id, "name", { value = name }, "rename")
 end
 
+local function minedView(id)
+    local offset = 0
+    while true do
+        local entry = turtles[id]
+        local mined = entry and type(entry.status.stats) == "table" and entry.status.stats.mined or {}
+        local targets = {}
+        for name in tostring(entry and entry.status.targets or ""):gmatch("[^,%s]+") do targets[name] = true end
+        local list = {}
+        for name, count in pairs(mined) do list[#list + 1] = { name = name, count = count } end
+        table.sort(list, function(a, b) return a.count > b.count end)
+        clear()
+        header("Mined: " .. nameOf(id))
+        writeAt(1, 2, "this run, unloaded to chest", colors.gray)
+        if #list == 0 then writeAt(1, 4, "nothing unloaded yet", colors.lightGray) end
+        local rows = h - 3
+        offset = math.max(0, math.min(offset, #list - rows))
+        for i = 1, rows do
+            local item = list[offset + i]
+            if item then
+                local count = tostring(item.count)
+                writeAt(1, 2 + i, item.name:sub(1, w - #count - 1), targets[item.name] and colors.lime or colors.white)
+                writeAt(w - #count + 1, 2 + i, count, colors.lightGray)
+            end
+        end
+        writeAt(1, h, "Up/Down scroll  Bksp back", colors.lightGray)
+        ensureTimer()
+        local event, a, b, c = os.pullEvent()
+        if event == "key" then
+            if a == keys.up then
+                offset = offset - 1
+            elseif a == keys.down then
+                offset = offset + 1
+            elseif a == keys.backspace then
+                return
+            end
+        elseif event == "mouse_scroll" then
+            offset = offset + a
+        else
+            handleEvent(event, a, b, c)
+        end
+    end
+end
+
 local function simple(command, label)
     return function(id) startJob(id, command, nil, label) end
 end
@@ -535,6 +602,7 @@ local function actionsFor(id)
         add("Return home", simple("home", "home"))
         add("Unload", simple("unload"))
         add("Refuel", simple("refuel"))
+        add("Mined items", minedView)
     end
     add(outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil)
     add("Upload log", simple("log", "log"))
@@ -575,10 +643,23 @@ local function turtleMenu(id)
     end
 end
 
+local function problemRank(id)
+    local entry = turtles[id]
+    local status = entry.status
+    if os.clock() - entry.seen > OFFLINE_SECONDS then return 1 end
+    if status.phase == "chest_full" or status.phase == "waiting" then return 1 end
+    if type(status.fuel) == "number" and status.fuel < LOW_FUEL and status.phase ~= "idle" then return 1 end
+    return 2
+end
+
 local function sortedIds()
     local ids = {}
     for id in pairs(turtles) do ids[#ids + 1] = id end
-    table.sort(ids, function(a, b) return nameOf(a) < nameOf(b) end)
+    table.sort(ids, function(a, b)
+        local ra, rb = problemRank(a), problemRank(b)
+        if ra ~= rb then return ra < rb end
+        return nameOf(a) < nameOf(b)
+    end)
     return ids
 end
 
@@ -715,17 +796,23 @@ end
 local function mainList()
     poll()
     ensureTimer()
-    local selected = 1
+    local selected, selectedId = 1, nil
     while true do
         local ids = sortedIds()
+        for i, id in ipairs(ids) do
+            if id == selectedId then selected = i end
+        end
         if selected > #ids then selected = math.max(1, #ids) end
+        selectedId = ids[selected]
         local rows, offset = drawList(ids, selected)
         local event, a, b, c = os.pullEvent()
         if event == "key" then
             if a == keys.up and #ids > 0 then
                 selected = selected == 1 and #ids or selected - 1
+                selectedId = ids[selected]
             elseif a == keys.down and #ids > 0 then
                 selected = selected % #ids + 1
+                selectedId = ids[selected]
             elseif (a == keys.enter or a == keys.numPadEnter) and ids[selected] then
                 turtleMenu(ids[selected])
             elseif a == keys.a then
@@ -748,6 +835,7 @@ local function mainList()
             local index = offset + math.floor((c - 2) / 2) + 1
             if index <= math.min(#ids, offset + rows) and ids[index] then
                 selected = index
+                selectedId = ids[index]
                 turtleMenu(ids[index])
             end
         else

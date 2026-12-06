@@ -298,6 +298,10 @@ function handlers.update(id)
     os.reboot()
 end
 
+function handlers.config(id)
+    reply(id, "config", true, "settings", { values = config.values() })
+end
+
 function handlers.ores(id)
     reply(id, "ores", true, "ore list", { ores = config.loadSeenOres(), targets = config.get("targets") })
 end

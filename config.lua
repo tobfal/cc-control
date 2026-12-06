@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.10.1"
+config.version = "1.11.0"
 
 config.defaults = {
     branches = 10,
@@ -107,6 +107,19 @@ function config.oreBase(name)
         end
     end
     return base
+end
+
+function config.itemBase(name)
+    local base = tostring(name):match(":(.+)$") or tostring(name)
+    base = base:gsub("^raw_", "")
+    return config.oreBase(base)
+end
+
+function config.values()
+    local values = {}
+    for key in pairs(config.defaults) do values[key] = config.get(key) end
+    values.group = settings.get("strip.group") or ""
+    return values
 end
 
 function config.targetSet(text)

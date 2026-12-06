@@ -69,7 +69,7 @@ local stepsSinceCheckIn = 0
 local checkIn
 local statusPhase
 local logProgress
-local stats = { moves = 0, scans = 0, ores = 0, unloads = 0, fuelTaken = 0, started = os.clock() }
+local stats = { moves = 0, scans = 0, ores = 0, unloads = 0, fuelTaken = 0, started = os.clock(), mined = {} }
 local stopRequested = false
 local updateRequested = false
 local veinBudget = 0
@@ -216,9 +216,16 @@ local function dump(side)
     for _, slot in ipairs(SLOTS) do
         if slot ~= keep and turtle.getItemCount(slot) > 0 then
             turtle.select(slot)
+            local detail = turtle.getItemDetail(slot)
+            local counted = detail and not config.trash[detail.name]
+            local base = detail and config.itemBase(detail.name)
             local waited = 0
             while turtle.getItemCount(slot) > 0 and not abort do
-                if not side.drop() then
+                local before = turtle.getItemCount(slot)
+                if side.drop() then
+                    local dropped = before - turtle.getItemCount(slot)
+                    if counted and dropped > 0 then stats.mined[base] = (stats.mined[base] or 0) + dropped end
+                else
                     if waited == 0 then
                         print("Ender chest is full, waiting...")
                         log.write("ender chest full")
@@ -773,6 +780,7 @@ local function status(override)
             scans = stats.scans,
             unloads = stats.unloads,
             fuelTaken = stats.fuelTaken,
+            mined = stats.mined,
             minutes = math.floor((os.clock() - stats.started) / 60),
         },
         version = config.version,

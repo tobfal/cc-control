@@ -117,8 +117,12 @@ local selected
 local buttons = {}
 local blink = false
 
+local function localSeconds()
+    return math.floor(os.epoch("local") / 1000)
+end
+
 local function today()
-    return os.date("%Y-%m-%d")
+    return os.date("!%Y-%m-%d", localSeconds())
 end
 
 local function nameOf(id)
@@ -127,7 +131,7 @@ local function nameOf(id)
 end
 
 local function addEvent(id, textValue, color)
-    table.insert(events, 1, { t = os.date("%H:%M"), name = nameOf(id), text = textValue, color = color })
+    table.insert(events, 1, { t = os.date("!%H:%M", localSeconds()), name = nameOf(id), text = textValue, color = color })
     while #events > MAX_EVENTS do table.remove(events) end
 end
 
@@ -139,6 +143,19 @@ local function addTotals(entry, stats)
     if entry.dayDate ~= today() then
         entry.dayDate = today()
         entry.day = { ores = 0, moves = 0 }
+        entry.minedDay = {}
+    end
+    entry.minedTotal = entry.minedTotal or {}
+    entry.minedDay = entry.minedDay or {}
+    local baseMined = (not reset and last.mined) or {}
+    local minedCopy = {}
+    for name, count in pairs(type(stats.mined) == "table" and stats.mined or {}) do
+        minedCopy[name] = count
+        local delta = count - (baseMined[name] or 0)
+        if delta > 0 then
+            entry.minedTotal[name] = (entry.minedTotal[name] or 0) + delta
+            entry.minedDay[name] = (entry.minedDay[name] or 0) + delta
+        end
     end
     for key in pairs(entry.totals) do
         local delta = (stats[key] or 0) - (base[key] or 0)
@@ -147,7 +164,13 @@ local function addTotals(entry, stats)
             if entry.day[key] then entry.day[key] = entry.day[key] + delta end
         end
     end
-    entry.lastStats = { ores = stats.ores, moves = stats.moves, scans = stats.scans, unloads = stats.unloads, minutes = stats.minutes }
+    entry.lastStats = { ores = stats.ores, moves = stats.moves, scans = stats.scans, unloads = stats.unloads, minutes = stats.minutes, mined = minedCopy }
+    entry.days = entry.days or {}
+    entry.days[today()] = entry.day.ores
+    local dates = {}
+    for date in pairs(entry.days) do dates[#dates + 1] = date end
+    table.sort(dates)
+    for i = 1, #dates - 14 do entry.days[dates[i]] = nil end
 end
 
 local stateOf
@@ -633,6 +656,61 @@ local function drawOres(entry, x, y, w, h)
     if #list > rows then text(x, y + h, ("+%d more"):format(#list - rows), colors.gray) end
 end
 
+local function drawMined(entry, x, y, w, h)
+    text(x, y, "Mined", colors.white)
+    local note = "today/total"
+    text(x + w - #note, y, note, colors.gray)
+    if h < 2 then return end
+    local total = entry.minedTotal or {}
+    local day = (entry.dayDate == today() and entry.minedDay) or {}
+    local list = {}
+    for name, count in pairs(total) do list[#list + 1] = { name = name, count = count } end
+    if #list == 0 then
+        text(x, y + 1, "nothing unloaded yet", colors.gray)
+        return
+    end
+    table.sort(list, function(a, b) return a.count > b.count end)
+    local targets = {}
+    for name in tostring(entry.status.targets or ""):gmatch("[^,%s]+") do targets[name] = true end
+    local nameW = math.min(14, math.floor(w / 3))
+    local rows = math.min(#list, h - 1)
+    for i = 1, rows do
+        local item = list[i]
+        local row = y + i
+        local numbers = ("%d/%d"):format(day[item.name] or 0, item.count)
+        local isTarget = targets[item.name]
+        text(x, row, clip(item.name, nameW), isTarget and colors.lime or colors.white)
+        bar(x + nameW + 1, row, w - nameW - #numbers - 2, item.count / list[1].count, isTarget and colors.lime or colors.cyan, colors.black)
+        text(x + w - #numbers, row, numbers, colors.lightGray)
+    end
+end
+
+local function drawDays(entry, x, y, w, h)
+    fill(x, y, w, h, colors.black)
+    text(x, y, "Ores per day", colors.white)
+    if h < 4 then return end
+    local days = entry.days or {}
+    local list, max = {}, 1
+    local seconds = localSeconds()
+    for i = 6, 0, -1 do
+        local date = os.date("!%Y-%m-%d", seconds - i * 86400)
+        local count = days[date] or 0
+        list[#list + 1] = { label = date:sub(6), count = count, today = i == 0 }
+        max = math.max(max, count)
+    end
+    local colW = math.max(4, math.floor(w / #list))
+    local barRows = h - 3
+    for i, item in ipairs(list) do
+        local cx = x + (i - 1) * colW
+        local height = math.floor(item.count / max * barRows + 0.5)
+        if item.count > 0 then height = math.max(1, height) end
+        fill(cx, y + 2 + barRows - height, colW - 1, height, item.today and colors.lime or colors.lightBlue)
+        local value = tostring(item.count)
+        if #value <= colW - 1 then text(cx, y + 1 + barRows - height, value, colors.lightGray) end
+        text(cx, y + h - 1, item.label:sub(1, colW - 1), item.today and colors.white or colors.gray)
+    end
+end
+
 local function drawDetail(id)
     local entry = turtles[id]
     if not entry then
@@ -674,8 +752,15 @@ local function drawDetail(id)
     end
     local fuelY = 4 + #lines
     fuelLine(entry, 2, fuelY, infoW - 2)
-    local oresY = fuelY + 2
-    drawOres(entry, 2, oresY, infoW - 2, mh - oresY)
+    local panelY = fuelY + 2
+    local room = mh - panelY
+    if room >= 12 then
+        local minedRows = math.ceil(room / 2)
+        drawMined(entry, 2, panelY, infoW - 2, minedRows - 1)
+        drawOres(entry, 2, panelY + minedRows, infoW - 2, room - minedRows)
+    else
+        drawMined(entry, 2, panelY, infoW - 2, room)
+    end
     local graphX = infoW + 2
     local graphW = mw - graphX
     local count = mh - 3 >= 4 * 6 and 4 or 3
@@ -688,7 +773,7 @@ local function drawDetail(id)
     graph(graphX, gy, graphW, graphH, entry.history, "z", colors.lightBlue, "Distance", true)
     if count == 4 then
         gy = gy + graphH + 1
-        graph(graphX, gy, graphW, graphH, entry.history, "y", colors.magenta, "Height Y")
+        drawDays(entry, graphX, gy, graphW, graphH)
     end
     button(mw - 7, 2, "Back", colors.lightGray, function() selected = nil end)
 end
