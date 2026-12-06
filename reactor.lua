@@ -393,6 +393,7 @@ local function startReactor()
         expected = nil
         return false, err
     end
+    data.reactor.active = true
     return true
 end
 
@@ -547,7 +548,10 @@ end
 local function commandStop(who)
     setMode("off")
     trip = nil
-    if data.reactor.active then scram() end
+    if data.reactor.active then
+        scram()
+        data.reactor.active = false
+    end
     addEvent("stopped by " .. who, colors.orange)
     return true, "reactor stopped"
 end
@@ -559,6 +563,7 @@ local function commandBurn(value, who)
     if type(maxBurn) == "number" and value > maxBurn then value = maxBurn end
     local ok, err = invoke(devices.reactor, "setBurnRate", value)
     if not ok then return false, "failed: " .. tostring(err) end
+    data.reactor.burn = value
     addEvent(("burn rate %s mB/t by %s"):format(short(value), who), colors.lightBlue)
     return true, ("burn rate %s mB/t"):format(short(value))
 end
@@ -644,6 +649,7 @@ local function handle(id, message)
         sleep(0.5)
         os.reboot()
     end
+    rednet.broadcast(statusMessage(), protocol())
 end
 
 local function controlLoop()

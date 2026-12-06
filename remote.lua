@@ -229,6 +229,7 @@ local function finish(job, ok, text, data)
     job.result = tostring(text)
     job.data = data
     job.finished = os.clock()
+    rednet.send(job.id, { type = "command", command = "status" }, job.protocol or PROTOCOL)
     if job.silent then return end
     results[job.id] = { ok = ok, text = job.label .. ": " .. job.result, t = os.clock() }
     local text = nameOf(job.id) .. " " .. job.label .. ": " .. job.result
@@ -395,9 +396,11 @@ local function waitJob(job, title)
     end
 end
 
-local function choose(title, options, info, hint)
+local function choose(title, source, info, hint)
     local selected = 1
     while true do
+        local options = type(source) == "function" and source() or source
+        selected = math.max(1, math.min(selected, #options))
         clear()
         header(title)
         local y = 2
@@ -670,14 +673,16 @@ local function turtleMenu(id)
         return lines
     end
     while true do
-        local actions = actionsFor(id)
-        local options = {}
-        for _, action in ipairs(actions) do options[#options + 1] = { action[1], action[3] } end
+        local actions
+        local function options()
+            actions = actionsFor(id)
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
         local choice = choose(nameOf(id), options, info)
         if not choice then return end
-        local current = actionsFor(id)
-        local action = current[choice] and current[choice][1] == actions[choice][1] and current[choice] or actions[choice]
-        action[2](id)
+        if actions[choice] then actions[choice][2](id) end
     end
 end
 
@@ -802,14 +807,16 @@ local function reactorMenu(id)
         return lines
     end
     while true do
-        local actions = reactorActions(id)
-        local options = {}
-        for _, action in ipairs(actions) do options[#options + 1] = { action[1], action[3] } end
+        local actions
+        local function options()
+            actions = reactorActions(id)
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
         local choice = choose(nameOf(id), options, info)
         if not choice then return end
-        local current = reactorActions(id)
-        local action = current[choice] and current[choice][1] == actions[choice][1] and current[choice] or actions[choice]
-        action[2](id)
+        if actions[choice] then actions[choice][2](id) end
     end
 end
 
