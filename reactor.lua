@@ -78,7 +78,7 @@ end
 
 local function selfUpdate(force)
     local sha = latestSha()
-    if not sha then return false, "GitHub not reachable" end
+    if not sha and not force then return false, "GitHub not reachable" end
     local known = settings.get(PREFIX .. "sha")
     if not force and known == nil then
         set("sha", sha)
@@ -87,7 +87,7 @@ local function selfUpdate(force)
     if not force and known == sha then return false end
     local bodies = {}
     for _, path in ipairs({ "config.lua", "reactor.lua" }) do
-        local response = http.get(RAW .. sha .. "/" .. path)
+        local response = http.get(RAW .. (sha or "main") .. "/" .. path .. (sha and "" or ("?t=" .. os.epoch("utc"))))
         if not response then return false, "download failed: " .. path end
         local body = response.readAll() or ""
         response.close()
@@ -99,7 +99,7 @@ local function selfUpdate(force)
         file.write(body)
         file.close()
     end
-    set("sha", sha)
+    if sha then set("sha", sha) end
     return true
 end
 

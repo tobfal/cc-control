@@ -39,7 +39,7 @@ end
 
 local function selfUpdate(force)
     local sha = latestSha()
-    if not sha then return false end
+    if not sha and not force then return false end
     local known = settings.get("strip.dashboardSha")
     if not force and known == nil then
         settings.set("strip.dashboardSha", sha)
@@ -52,10 +52,11 @@ local function selfUpdate(force)
     monitor.setCursorPos(2, 2)
     monitor.setTextColor(colors.yellow)
     monitor.write("Updating dashboard...")
-    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. sha .. "/"
+    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. (sha or "main") .. "/"
+    local suffix = sha and "" or ("?t=" .. os.epoch("utc"))
     local bodies = {}
     for _, path in ipairs({ "config.lua", "dashboard.lua" }) do
-        local response = http.get(base .. path)
+        local response = http.get(base .. path .. suffix)
         if not response then return false end
         local body = response.readAll() or ""
         response.close()
@@ -67,8 +68,10 @@ local function selfUpdate(force)
         file.write(body)
         file.close()
     end
-    settings.set("strip.dashboardSha", sha)
-    settings.save()
+    if sha then
+        settings.set("strip.dashboardSha", sha)
+        settings.save()
+    end
     return true
 end
 

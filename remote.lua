@@ -41,7 +41,7 @@ end
 
 local function updateRemote(force)
     local sha = latestSha()
-    if not sha then return false, "GitHub not reachable" end
+    if not sha and not force then return false, "GitHub not reachable" end
     local known = settings.get("strip.remoteSha")
     if not force and known == nil then
         settings.set("strip.remoteSha", sha)
@@ -54,10 +54,11 @@ local function updateRemote(force)
     term.clear()
     term.setCursorPos(1, 1)
     print("Updating remote...")
-    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. sha .. "/"
+    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. (sha or "main") .. "/"
+    local suffix = sha and "" or ("?t=" .. os.epoch("utc"))
     local bodies = {}
     for _, path in ipairs({ "config.lua", "remote.lua" }) do
-        local response = http.get(base .. path)
+        local response = http.get(base .. path .. suffix)
         if not response then return false, "download failed: " .. path end
         local body = response.readAll() or ""
         response.close()
@@ -69,8 +70,10 @@ local function updateRemote(force)
         file.write(body)
         file.close()
     end
-    settings.set("strip.remoteSha", sha)
-    settings.save()
+    if sha then
+        settings.set("strip.remoteSha", sha)
+        settings.save()
+    end
     sleep(0.5)
     os.reboot()
 end

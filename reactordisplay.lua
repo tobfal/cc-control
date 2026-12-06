@@ -32,7 +32,7 @@ end
 
 local function selfUpdate(force)
     local sha = latestSha()
-    if not sha then return false end
+    if not sha and not force then return false end
     local known = settings.get(PREFIX .. "sha")
     if not force and known == nil then
         settings.set(PREFIX .. "sha", sha)
@@ -47,7 +47,7 @@ local function selfUpdate(force)
     monitor.write("Updating display...")
     local bodies = {}
     for _, path in ipairs({ "config.lua", "reactordisplay.lua" }) do
-        local response = http.get(RAW .. sha .. "/" .. path)
+        local response = http.get(RAW .. (sha or "main") .. "/" .. path .. (sha and "" or ("?t=" .. os.epoch("utc"))))
         if not response then return false end
         local body = response.readAll() or ""
         response.close()
@@ -59,8 +59,10 @@ local function selfUpdate(force)
         file.write(body)
         file.close()
     end
-    settings.set(PREFIX .. "sha", sha)
-    settings.save()
+    if sha then
+        settings.set(PREFIX .. "sha", sha)
+        settings.save()
+    end
     return true
 end
 
@@ -359,7 +361,7 @@ local function drawHeader(id, entry, ids)
     fill(1, 1, mw, 1, colors.blue)
     local name = status.label or ("Reactor #" .. id)
     text(2, 1, name, colors.white, colors.blue)
-    local right = ("v%s  %s "):format(tostring(status.version or "?"), os.date("!%H:%M", math.floor(os.epoch("local") / 1000)))
+    local right = ("reactor v%s  display v%s  %s "):format(tostring(status.version or "?"), version, os.date("!%H:%M", math.floor(os.epoch("local") / 1000)))
     text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
     if #ids > 1 then
         local label = ("< %d/%d >"):format(1, #ids)
