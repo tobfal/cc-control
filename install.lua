@@ -1,8 +1,8 @@
-local API = "https://api.github.com/repos/tobfal/cc-stripminer/commits/main"
-local RAW = "https://raw.githubusercontent.com/tobfal/cc-stripminer/"
+local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
+local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
 
 local function resolveBase(fallback)
-    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
     if response then
         local sha = (response.readAll() or ""):match("^%x+")
         response.close()
@@ -31,7 +31,9 @@ local args = { ... }
 download("config.lua")
 local config = dofile("/config.lua")
 
-if args[1] == "remote" or args[1] == "dashboard" then
+local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true }
+
+if programs[args[1]] then
     download(args[1] .. ".lua")
     local file = fs.open("/startup.lua", "w")
     file.write('shell.run("/' .. args[1] .. '")\n')

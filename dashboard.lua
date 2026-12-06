@@ -1,5 +1,5 @@
 local BASE_PROTOCOL = "stripminer"
-local REPO = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
+local REPO = "https://raw.githubusercontent.com/tobfal/cc-control/main/"
 local HISTORY_SIZE = 540
 local SAMPLE_SECONDS = 20
 local RATE_SECONDS = 300
@@ -28,8 +28,8 @@ end
 
 local function latestSha()
     if not http then return nil end
-    local response = http.get("https://api.github.com/repos/tobfal/cc-stripminer/commits/main",
-        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    local response = http.get("https://api.github.com/repos/tobfal/cc-control/commits/main",
+        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
     if not response then return nil end
     local sha = (response.readAll() or ""):match("^%x+")
     response.close()
@@ -52,7 +52,7 @@ local function selfUpdate(force)
     monitor.setCursorPos(2, 2)
     monitor.setTextColor(colors.yellow)
     monitor.write("Updating dashboard...")
-    local base = "https://raw.githubusercontent.com/tobfal/cc-stripminer/" .. sha .. "/"
+    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. sha .. "/"
     local bodies = {}
     for _, path in ipairs({ "config.lua", "dashboard.lua" }) do
         local response = http.get(base .. path)

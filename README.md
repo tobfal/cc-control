@@ -1,20 +1,29 @@
-# cc-stripminer
+# cc-control
 
 Current version: see `config.version` in `config.lua`. The menu shows it in the bottom right corner, and "Check for updates" reports the old and new version.
 
-Strip mining program for ComputerCraft mining turtles with an arrow-key menu, automatic refueling, EnderStorage ender chest unloading and auto-update from this repository.
+ComputerCraft programs for an ATM10 base, all updating themselves from this repository:
 
-## Install
+- **Strip miner** for mining turtles with an arrow-key menu, automatic refueling, EnderStorage ender chest unloading and a dashboard.
+- **Reactor control** for a Mekanism fission reactor with boiler and turbine: automatic SCRAM, auto restart and burn rate control.
+- **Remote** for a pocket computer that lists and controls turtles and reactors.
+- **Reactor display** for a big advanced monitor.
+
+This repository was called `cc-stripminer` before. Devices installed from the old name keep updating, GitHub forwards the old address.
+
+## Strip miner
+
+### Install
 
 Put an EnderStorage ender chest, optionally a wireless or ender modem and an Advanced Peripherals geo scanner, and some fuel anywhere in the turtle's inventory. The turtle moves the chest to slot 16, the modem to slot 15 and the geo scanner to slot 14 by itself. Then run:
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua
 ```
 
 The turtle downloads all files, reboots and opens the menu. "Check items" in the menu shows whether pickaxe, chunk controller, ender chest, modem and enough fuel are present. Starting without a pickaxe is blocked, other missing items only give a warning. On every boot it checks this repository for updates.
 
-## Files
+### Files
 
 - `startup.lua` checks for updates and opens the menu
 - `menu.lua` arrow-key menu and settings
@@ -30,13 +39,15 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `idle.lua` answers remote commands while the turtle is idle in its menu
 - `pos.lua` keeps track of the turtle's world position and facing
 - `remote.lua` the remote control for a pocket computer or computer (not installed on turtles)
+- `reactor.lua` the reactor controller (not installed on turtles)
+- `reactordisplay.lua` the reactor monitor display (not installed on turtles)
 - `diag.lua` tests the geo scanner and equipment and writes `/diag.log` ("Diagnostics" in the menu)
 
-## Name
+### Name
 
 "Name" in the menu sets the turtle's computer label. It is shown in the title bar, sent in every status message and can be used as `target` in commands. A labelled turtle also keeps its programs and saved run when it is broken and placed again.
 
-## Mining behaviour
+### Mining behaviour
 
 - **Endless mode:** set "Branches" to 0 (shown as "endless") or run `strip 0 <length>`. The turtle keeps adding branches and never reserves fuel for the way home, since it unloads through the ender chest anyway. When it runs out of fuel it waits in the tunnel with phase `waiting`, keeps reporting its position over the modem, and continues as soon as fuel is put into its inventory. The `home` command still brings it back.
 
@@ -51,27 +62,27 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - With unlimited fuel an interrupted move cannot be detected, so such a run is not resumed.
 - **Fuel:** before every step and every vein block the turtle checks that it has enough fuel to get home and turns back if not.
 
-## Remote control
+### Remote control
 
 Install the remote on a pocket computer or computer with a wireless or ender modem:
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 remote
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 remote
 ```
 
 It lists every turtle in range with name, state (chest full, low fuel and no signal included), Y level, fuel and target ores; an asterisk marks turtles with an older version than the remote. Pick one with the arrow keys or by tapping it. The menu only shows actions that fit the turtle's state: when idle start or resume, go to Y, move, set position, settings, refuel, unload, rename; when mining pause or continue, stop here, return home, unload, refuel; always update, upload log and reboot. Commands run in the background: the remote resends them until the turtle confirms, shows the running command under the turtle and pops up the result at the bottom, so you can keep using the remote meanwhile. Turtles with problems (chest full, out of fuel, low fuel, no signal) are listed first. Settings show the current value of every setting. "Mined items" shows what a mining turtle has unloaded in its current run. A opens "All turtles" with update outdated, update all, pause all, continue all and upload all logs. M shows the last 40 results, for example all pastebin codes after uploading logs. The remote updates itself on start; U updates it now, G changes the group, Q quits.
 
 While a turtle is idle in its menu it keeps the modem equipped instead of the pickaxe (the chunk controller stays) and answers right away. While mining it only listens during its check-ins every `commInterval` moves, so the remote resends a command until the turtle confirms it. `stop` leaves the turtle where it is with the run saved, `home` brings it back, `update` stops, updates, reboots and then continues the run on its own.
 
-### Groups
+#### Groups
 
 Set the same group on your turtles ("Group" in the settings) and on your remote (asked on first start, G in the list) to keep them apart from other players' turtles, like a shared password. Turtles only answer commands of their group and remotes only list turtles of their own group. The group becomes part of the rednet protocol (`stripminer:<group>`); an empty group uses the public `stripminer` protocol. Rednet is not encrypted, so this keeps friends apart but is not real security.
 
-### Position
+#### Position
 
 Give the turtle its coordinates and facing once ("Pos" in the menu or "Set position" on the remote, values from F3). From then on it updates them with every move and turn, also while mining, and reports them in its status. "Go to Y" uses them.
 
-### Protocol
+#### Protocol
 
 All messages use the rednet protocol `stripminer`. Commands are `{ type = "command", command = "...", target = id or label, seq = number }`; `seq` stops a resent command from running twice. Every command gets `{ type = "ack", command = ..., ok = known }`, idle turtles also send `{ type = "result", command = ..., ok = ..., message = ... }`. Status messages contain `phase` (`idle`, `mining`, `paused`, `waiting`, `chest_full`, `returning`, `done`), `fuel`, `world` (`x`, `y`, `z`, `facing` 0 = north), `version` and more.
 
@@ -96,15 +107,71 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 | `set` | yes | | `key`, `value` |
 | `name` | yes | | `value` |
 
-## Dashboard
+### Dashboard
 
-A computer with an advanced monitor (bigger is better) and a wireless or ender modem shows a control center for all turtles of its group:
+A computer with an advanced monitor (bigger is better) and a wireless or ender modem shows a control center for all mining turtles of its group:
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-stripminer/main/install.lua?t=1 dashboard
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 dashboard
 ```
 
 A summary bar shows how many turtles are in each state plus total ores per minute and ores. Each turtle has a card with its name, state, target ores, position, fuel bar, ores, ores per minute, scans, unloads, moves, version, runtime and last report, plus ores/min and fuel graphs when there is room. The fuel line shows the estimated time until the tank is empty, from the fuel used minus fuel gained over the last 30 minutes ("stable" when the turtle refuels itself faster than it burns). Ores today and in total are added up by the dashboard, so they survive turtle restarts, resumes and updates. The bottom line is an event ticker with the newest events first: state changes (mining, chest full, low fuel, no signal, idle and so on), new turtles, updates and target changes. Problems take over the card header and blink: chest full, out of fuel, low fuel (under 2000), no chest, and no signal for 3 minutes. Tap a card to open the detail view with all values, the items it mined today and in total (counted when unloaded into the ender chest, trash excluded, targets in green), a chart of the ores the turtle has seen in its scans (targets in green, fetched with the read-only `ores` query) graphs for ores per minute (averaged over 5 minutes), fuel and distance, and a bar chart of ores per day for the last 7 days. The dashboard only displays; control the turtles with the remote. History is sampled every 20 seconds while a turtle mines, kept for 3 hours and saved to /dashboard.dat every minute. Graphs use the 2x3 pixel characters of CC. The dashboard updates itself on start and every 30 minutes. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## Reactor control
+
+A computer next to the reactor watches and controls a Mekanism fission reactor, its thermoelectric boiler and industrial turbine. Put a wired modem on the reactor (Logic Adapter or a port), on a boiler valve and on a turbine valve, connect them to the computer with networking cable and right-click every modem once so it turns red. `peripherals` should then list `fissionReactorLogicAdapter_0`, `boilerValve_0` and `turbineValve_0`. Add a wireless or ender modem so the remote and the display can reach it. Then run:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 reactor
+```
+
+It asks for the group on first start (the same group as your remote and display).
+
+### Safety
+
+Every half second the computer checks the reactor and SCRAMs it as soon as one of these limits is hit. All limits can be changed on the computer (L) or with the remote ("Safety limits").
+
+| Limit | Default | Restarts when |
+| --- | --- | --- |
+| Reactor not found or not formed | | only manually |
+| Damage above "Max damage" | 0% | only manually |
+| Temperature above "Max temperature" | 1000 K | 200 K below the limit |
+| Reactor coolant below "Min reactor coolant" | 20% | 20 points above the limit |
+| Hot coolant in the reactor above "Max hot coolant" | 80% | 30 points below the limit |
+| Boiler missing | | when it is back |
+| Boiler water below "Min boiler water" | 20% | 20 points above the limit |
+| Boiler steam above "Max boiler steam" | 90% | 30 points below the limit |
+| Turbine missing | | when it is back |
+| Turbine energy at "Stop at turbine energy" | 95% | at "Resume at turbine energy" (70%) |
+| Waste at "Max waste" | 90% | 30 points below the limit |
+
+Boiler and turbine limits only apply once the computer has seen a boiler or turbine, so a water cooled reactor without boiler works too.
+
+With "Auto restart" on (default) the reactor starts again "Restart delay" seconds (default 10) after every limit is fine again. Damage, a missing reactor and three SCRAMs of the same kind within 10 minutes (energy, steam and waste excluded) need a manual start. The turbine energy limit works as a simple load control: when nobody uses the power the reactor stops and starts again when the turbine has room.
+
+"Stop" (remote, X on the computer) switches the reactor off for good, it does not restart until it is started again. SCRAM in the reactor GUI or a redstone stop counts as "stop" too, starting it in the GUI switches the program back to automatic.
+
+### Computer keys
+
+S start, X stop, B burn rate, A auto restart on/off, L limits, N name, G group, U update. The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
+
+### Remote
+
+Reactors show up at the top of the remote's list with state, temperature, burn rate, turbine energy and production. The reactor menu has start, SCRAM / stop, burn rate, auto restart, safety limits, events, rename, update and reboot.
+
+Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every 2 seconds. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`.
+
+Energy values are shown in FE. If they are 2.5 times off compared to the turbine GUI, the conversion in `toFE` in `reactor.lua` needs adjusting.
+
+## Reactor display
+
+A computer with an advanced monitor (5x3 or bigger is best) and a wireless or ender modem shows one reactor in big:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 reactordisplay
+```
+
+The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and turbine energy (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
 
 ## Logs and diagnostics
 

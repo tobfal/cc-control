@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.11.0"
+config.version = "1.12.0"
 
 config.defaults = {
     branches = 10,
@@ -68,7 +68,7 @@ config.preferredFuel = {
     ["minecraft:coal_block"] = true,
 }
 
-config.repo = "https://raw.githubusercontent.com/tobfal/cc-stripminer/main/"
+config.repo = "https://raw.githubusercontent.com/tobfal/cc-control/main/"
 
 config.files = {
     "startup.lua",

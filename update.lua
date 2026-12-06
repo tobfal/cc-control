@@ -12,11 +12,11 @@ end
 
 local config = dofile("/config.lua")
 local oldVersion = config.version or "unknown"
-local API = "https://api.github.com/repos/tobfal/cc-stripminer/commits/main"
-local RAW = "https://raw.githubusercontent.com/tobfal/cc-stripminer/"
+local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
+local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
 
 local function resolveBase(fallback)
-    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-stripminer" })
+    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
     if response then
         local sha = (response.readAll() or ""):match("^%x+")
         response.close()

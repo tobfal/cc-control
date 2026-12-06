@@ -71,7 +71,7 @@ local function analyse(name, ok, result, err)
     add("  entry at 0,0,0: %s", origin and dump(origin) or "none")
 end
 
-add("cc-stripminer diagnostics, version %s", tostring(config.version))
+add("cc-control diagnostics, version %s", tostring(config.version))
 add("host: %s", tostring(_HOST))
 add("label: %s, id: %s", tostring(os.getComputerLabel()), tostring(os.getComputerID()))
 add("fuel: %s / %s", tostring(turtle.getFuelLevel()), tostring(turtle.getFuelLimit()))
