@@ -176,11 +176,11 @@ local function move(kind, fn, record)
     local facing = state.facing
     state.pending = { kind = kind, facing = facing, record = record, fuel = turtle.getFuelLevel() }
     save()
-    local ok = fn()
+    local ok, reason = fn()
     if ok then apply(kind, facing, record) end
     state.pending = nil
     save()
-    return ok
+    return ok, reason
 end
 
 function nav.forward(record) return move("f", turtle.forward, record) end

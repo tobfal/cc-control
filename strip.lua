@@ -175,7 +175,8 @@ end
 local function clear(side)
     while side.detect() do
         ensureSpace(1)
-        if not side.dig() then return false end
+        local ok, reason = side.dig()
+        if not ok then return false, reason end
         sleep(0.3)
     end
     return true
@@ -373,19 +374,29 @@ end
 
 local function step(side, move, record, mustSucceed)
     ensureFuel()
+    local digReason, moveReason
     for _ = 1, 30 do
-        clear(side)
-        if move(record) then
+        local cleared, reason = clear(side)
+        if not cleared then digReason = reason end
+        local moved, why = move(record)
+        if moved then
             stats.moves = stats.moves + 1
             stepsSinceCheckIn = stepsSinceCheckIn + 1
             if checkIn and not unloading and stepsSinceCheckIn >= COMM_INTERVAL then checkIn() end
             return true
         end
+        moveReason = why
         if turtle.getFuelLevel() == 0 then ensureFuel() end
         side.attack()
         sleep(0.2)
     end
-    if mustSucceed then error("Path blocked, stopping.") end
+    if mustSucceed then
+        local found, block = side.inspect()
+        local parts = { found and type(block) == "table" and block.name or "no block" }
+        if digReason then parts[#parts + 1] = "dig: " .. tostring(digReason) end
+        if moveReason then parts[#parts + 1] = "move: " .. tostring(moveReason) end
+        error("Path blocked (" .. table.concat(parts, ", ") .. "), stopping.", 0)
+    end
     return false
 end
 
@@ -1260,7 +1271,14 @@ if ok and updateRequested then
     os.reboot()
 end
 if not ok then
-    log.write("stopped with error: %s", tostring(err))
+    local where = ""
+    if nav.active() then
+        local job = nav.job()
+        local found, world = false, nil
+        if job.startPos then found, world = pcall(pos.fromNav, job.startPos, nav.x(), nav.y(), nav.z(), nav.facing()) end
+        if found and type(world) == "table" then where = (" at world %s %s %s"):format(tostring(world.x), tostring(world.y), tostring(world.z)) end
+    end
+    log.write("stopped with error%s: %s", where, tostring(err))
     if nav.active() then
         nav.job().halted = true
         nav.save()
