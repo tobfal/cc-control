@@ -390,6 +390,9 @@ local function step(side, move, record, mustSucceed)
         side.attack()
         sleep(0.2)
     end
+    if moveReason and tostring(moveReason):lower():find("world border") then
+        error({ border = true, message = "Reached the world border." }, 0)
+    end
     if mustSucceed then
         local found, block = side.inspect()
         local parts = { found and type(block) == "table" and block.name or "no block" }
@@ -996,7 +999,15 @@ local function mineLine()
     returnToLine(nav.z())
     local lastReport = nav.z()
     while not abort and (job.lineLength == 0 or nav.z() < job.lineLength) do
-        lineStep()
+        local ok, err = pcall(lineStep)
+        if not ok then
+            if type(err) == "table" and err.border then
+                log.write("reached the world border at z=%d, line done", nav.z())
+                print("World border reached, line done, returning to start.")
+                break
+            end
+            error(err, 0)
+        end
         if nav.z() - lastReport >= 64 then
             lastReport = nav.z()
             print(("Line at %d, fuel: %s"):format(nav.z(), tostring(turtle.getFuelLevel())))
@@ -1264,6 +1275,7 @@ local function run()
 end
 
 local ok, err = pcall(run)
+if not ok and type(err) == "table" then err = err.message or "error" end
 if ok and updateRequested then
     print("Updating, the run continues after the reboot.")
     pcall(dofile, "/update.lua")
