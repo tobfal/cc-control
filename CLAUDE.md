@@ -12,7 +12,7 @@ ComputerCraft (CC:Tweaked) programs for Tobi's All The Mods 10 server (Minecraft
 - `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay]`. No argument installs the turtle files (`config.files`).
 - `config.lua`: defaults, file lists and `config.version`.
 
-README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change. HANDOVER.md has the full background from the chat session this project came from (design decisions, reactor rules, measured values, open points); read it once before the first change.
+README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change.
 
 ## Networking
 
