@@ -133,7 +133,7 @@ About five times a second the computer reads all values (in parallel, the time i
 
 | Limit | Default | Restarts when |
 | --- | --- | --- |
-| Reactor not found or not formed | | only manually |
+| Reactor not found or not formed | | only manually if it was lost while running, otherwise when it is back |
 | Damage above "Max damage" | 0% | only manually |
 | Temperature above "Max temperature" | 1000 K | 200 K below the limit |
 | Reactor coolant below "Min reactor coolant" | 20% | 20 points above the limit |
@@ -147,9 +147,11 @@ About five times a second the computer reads all values (in parallel, the time i
 
 Boiler and turbine limits only apply once the computer has seen a boiler or turbine, so a water cooled reactor without boiler works too.
 
-With "Auto restart" on (default) the reactor starts again "Restart delay" seconds (default 10) after every limit is fine again. Damage, a missing reactor and three SCRAMs of the same kind within 10 minutes (energy, steam and waste excluded) need a manual start. The turbine energy limit works as a simple load control: when nobody uses the power the reactor stops and starts again when the turbine has room.
+With "Auto restart" on (default) the reactor starts again "Restart delay" seconds (default 10) after every limit is fine again. Damage, a reactor that disappears while the program watches it and three SCRAMs of the same kind within 10 minutes (energy, steam and waste excluded) need a manual start. A reactor that is not formed yet when the program starts (for example while the server is still loading the chunks) does not need one. A trip is cleared as soon as the reactor is running again with every limit fine. The turbine energy limit works as a simple load control: when nobody uses the power the reactor stops and starts again when the turbine has room.
 
-"Stop" (remote, X on the computer) switches the reactor off for good, it does not restart until it is started again. SCRAM in the reactor GUI or a redstone stop counts as "stop" too, starting it in the GUI switches the program back to automatic.
+"Stop" (remote, X on the computer) switches the reactor off for good, it does not restart until it is started again. It always sends a SCRAM, even when the last reading said the reactor was off. SCRAM in the reactor GUI or a redstone stop counts as "stop" too, starting it in the GUI switches the program back to automatic.
+
+The safety checks start right after boot, before the update check and before the group question. If the screen or the network part of the program crashes, it is restarted and the error goes to the event log, while the safety checks keep running. Ctrl+T ends the program and SCRAMs the reactor; with mode automatic it starts again by itself once the program runs again. If the program fails as a whole, it SCRAMs the reactor and reboots after 5 seconds.
 
 ### Power usage
 
@@ -157,7 +159,7 @@ The turbine has no method for its output, so the computer works it out: usage = 
 
 ### Computer keys
 
-S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update. The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
+S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update, Ctrl+T end the program (SCRAMs the reactor). The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
 
 ### Logs
 

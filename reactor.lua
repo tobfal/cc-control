@@ -117,15 +117,6 @@ local function selfUpdate(force)
     return true
 end
 
-term.clear()
-term.setCursorPos(1, 1)
-print("Checking for updates...")
-if selfUpdate(false) then
-    print("Updated, rebooting...")
-    sleep(1)
-    os.reboot()
-end
-
 local function protocol()
     local group = settings.get("strip.group")
     if type(group) == "string" and group ~= "" then return BASE_PROTOCOL .. ":" .. group end
@@ -140,14 +131,6 @@ for _, name in ipairs(peripheral.getNames()) do
     end
 end
 if modemSide then rednet.open(modemSide) end
-
-if modemSide and settings.get("strip.group") == nil then
-    print("Group (like a password, empty = public).")
-    print("Use the same group on your remote and display.")
-    write("> ")
-    settings.set("strip.group", read() or "")
-    settings.save()
-end
 
 local events = {}
 local lastError
@@ -312,9 +295,11 @@ local function below(value, limit)
     return type(value) == "number" and value < limit
 end
 
+local seen = {}
+
 local RULES = {
     {
-        key = "reactor", latch = true,
+        key = "reactor", latch = function() return seen.reactor == true end,
         trip = function(d) return not d.reactor.online end,
         ok = function(d) return d.reactor.online end,
         text = function() return "reactor not found or not formed" end,
@@ -384,7 +369,6 @@ local RULES = {
 local mode = settings.get(PREFIX .. "mode", "off")
 local trip
 local tripTimes = {}
-local seen = {}
 local data
 local lastActive
 local expected
@@ -410,6 +394,11 @@ local function allOk()
         if applies(rule) and not rule.ok(data) then return false, rule end
     end
     return true
+end
+
+local function latches(rule)
+    if type(rule.latch) == "function" then return rule.latch() end
+    return rule.latch == true
 end
 
 local function flapping(rule)
@@ -473,6 +462,7 @@ local function tick()
     end
     data = sample()
     trackUsage(data)
+    if data.reactor.online then seen.reactor = true end
     if data.boiler.online then seen.boiler = true end
     if data.turbine.online then seen.turbine = true end
     local active = data.reactor.active
@@ -500,7 +490,7 @@ local function tick()
         end
         local text = rule.text(data)
         if not trip or trip.key ~= rule.key then
-            local latched = (trip and trip.latched) or rule.latch or flapping(rule)
+            local latched = (trip and trip.latched) or latches(rule) or flapping(rule)
             local color = rule.load and colors.yellow or colors.red
             local wasRunning = active or mode == "auto"
             trip = { key = rule.key, latched = latched, color = color }
@@ -511,6 +501,8 @@ local function tick()
         trip.text = text
         trip.clearSince = nil
         trip.waiting = nil
+    elseif trip and active then
+        trip = nil
     elseif trip then
         local ok, blocking = allOk()
         if mode ~= "auto" then
@@ -701,10 +693,8 @@ end
 local function commandStop(who)
     setMode("off")
     trip = nil
-    if data.reactor.active then
-        scram()
-        data.reactor.active = false
-    end
+    scram()
+    data.reactor.active = false
     addEvent("stopped by " .. who, colors.orange)
     return true, "reactor stopped"
 end
@@ -809,11 +799,14 @@ local function handle(id, message)
     rednet.broadcast(statusMessage(), protocol())
 end
 
+local TERMINATED = "Terminated"
+
 local function controlLoop()
     local lastStatus = -100
     local lastData = -100
     while true do
         local ok, err = pcall(tick)
+        if not ok and err == TERMINATED then error(err, 0) end
         if not ok and err ~= lastError then
             lastError = err
             addEvent("error: " .. tostring(err), colors.red)
@@ -830,11 +823,22 @@ local function controlLoop()
     end
 end
 
+local updateChecked = false
+
 local function netLoop()
+    if not updateChecked then
+        updateChecked = true
+        if selfUpdate(false) then
+            addEvent("updated, rebooting", colors.lightBlue)
+            sleep(0.5)
+            os.reboot()
+        end
+    end
     while true do
         local _, id, message, proto = os.pullEvent("rednet_message")
         if proto == protocol() then
             local ok, err = pcall(handle, id, message)
+            if not ok and err == TERMINATED then error(err, 0) end
             if not ok then addEvent("command error: " .. tostring(err), colors.red) end
         end
     end
@@ -928,6 +932,11 @@ local function editLimits()
 end
 
 local function uiLoop()
+    if modemSide and settings.get("strip.group") == nil then
+        local group = ask("Group (like a password, empty = public)", "Use the same group on your remote and display.")
+        settings.set("strip.group", group or "")
+        settings.save()
+    end
     local timer = os.startTimer(1)
     while true do
         draw()
@@ -992,4 +1001,38 @@ if data.reactor.online then
     if data.reactor.active then setMode("auto") end
 end
 addEvent("program started, mode " .. mode, colors.white)
-parallel.waitForAny(controlLoop, netLoop, uiLoop)
+
+local function guarded(name, loop)
+    return function()
+        local last
+        while true do
+            local ok, err = pcall(loop)
+            if not ok and err == TERMINATED then error(err, 0) end
+            local text = name .. " loop " .. (ok and "ended" or ("crashed: " .. tostring(err))) .. ", restarting"
+            if text ~= last then
+                last = text
+                pcall(addEvent, text, colors.red)
+            end
+            sleep(1)
+        end
+    end
+end
+
+local ok, err = pcall(parallel.waitForAny, guarded("control", controlLoop), guarded("network", netLoop), guarded("screen", uiLoop))
+scram()
+term.setBackgroundColor(colors.black)
+term.setTextColor(colors.white)
+term.clear()
+term.setCursorPos(1, 1)
+if not ok and err == TERMINATED then
+    pcall(addEvent, "program terminated, reactor SCRAMed", colors.orange)
+    print("Program stopped, reactor SCRAMed.")
+    print("Run reactor to start it again.")
+    return
+end
+pcall(addEvent, "program crashed, reactor SCRAMed: " .. tostring(err), colors.red)
+print("Program crashed, reactor SCRAMed:")
+print(tostring(err))
+print("Rebooting in 5 seconds...")
+sleep(5)
+os.reboot()
