@@ -1,0 +1,49 @@
+# cc-control
+
+ComputerCraft (CC:Tweaked) programs for Tobi's All The Mods 10 server (Minecraft 1.21.1, NeoForge). Everything is Lua and runs inside Minecraft. There is no build step and no local test environment: Tobi tests only in game.
+
+## What is in here
+
+- Strip miner for mining turtles: `startup.lua`, `menu.lua`, `strip.lua`, `nav.lua`, `pos.lua`, `slots.lua`, `tools.lua`, `comms.lua`, `idle.lua`, `log.lua`, `diag.lua`, `update.lua`. Uses an Advanced Peripherals geo scanner, an EnderStorage ender chest for unloading and refuelling, and a wireless/ender modem.
+- `remote.lua`: remote control for a pocket computer. Start screen groups Reactors, Turtles and Displays; each group opens a list, each device has its own menu. "A" opens "All devices".
+- `dashboard.lua`: big advanced-monitor control center for the turtles.
+- `reactor.lua`: controller for a Mekanism fission reactor with thermoelectric boiler and industrial turbine (wired modems to the multiblocks, ender modem for rednet). Safety SCRAM rules, auto restart, burn rate, power usage calculation, event log `/reactor.log`, data log `/reactor_data.csv`, log upload to pastebin.
+- `reactordisplay.lua`: advanced-monitor display for one reactor (panels, graphs, events).
+- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay]`. No argument installs the turtle files (`config.files`).
+- `config.lua`: defaults, file lists and `config.version`.
+
+README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change.
+
+## Networking
+
+Rednet protocols, each suffixed with `:<group>` when the setting `strip.group` is set (the group works like a password and is shared by all devices):
+
+- `stripminer`: turtles and the dashboard.
+- `reactor`: reactor computers. Status broadcast every 0.5 s and right after each command.
+- `display`: dashboard and reactor display answer `status`, `update`, `reboot`, `name` here and announce themselves every 60 s.
+
+Commands are `{ type = "command", command, target, seq, ... }`. Devices answer with `{ type = "ack", ok }` and then `{ type = "result", ok, message }`; `seq` deduplicates resends. A `status` request without `seq` is answered with a status message only.
+
+## Updates
+
+Devices update themselves from GitHub. The GitHub API (`/commits/main` with `Accept: application/vnd.github.sha`) gives the newest commit; files are then downloaded from `raw.githubusercontent.com/tobfal/cc-control/<sha>/`. When the API is not reachable (rate limit of 60 requests per hour per server IP is shared by all computers), manual updates fall back to the `main` branch with a `?t=` cache buster. The repository was called `cc-stripminer` before; GitHub redirects the old name.
+
+Every change that devices should pick up needs `config.version` in `config.lua` bumped (patch for fixes, minor for features). Remote, dashboard and displays mark devices with an older version with `*`.
+
+## Conventions
+
+- 4 spaces indentation, English only in code, no comments unless really necessary, no emojis anywhere.
+- Commit and push directly to `main` after each change; Tobi wants changes uploaded right away.
+- Check every changed file for syntax before pushing (for example with `luac -p` or a Lua 5.x `load`), since there is no other test.
+- Mekanism peripheral calls run on the server main thread and each one waits for a tick; read many values in parallel (`parallel.waitForAll`), as `reactor.lua` does.
+- Energy from Mekanism is converted with `mekanismEnergyHelper.joulesToFE` when that exists; otherwise values are already FE.
+- In ATM10, Mekanism is rebalanced: the fission reactor heats 50,000 mB sodium and gives 5,000 mB steam per mB of fuel (a quarter of the Mekanism wiki values).
+
+## Talking to Tobi
+
+German, short, plain prose. No dashes as sentence separators, no colon in the middle of a sentence to introduce explanations, no unnecessary bullet lists. Logs come as pastebin codes; `pastebin.com/raw/<code>` may be blocked for automated fetches, so open it in a browser if a direct fetch fails.
+
+## Current setup in game
+
+- Reactor "Base Fission": 5x5x7, 20 fuel assemblies, sodium cooled, 5x5x7 boiler with 2 superheating elements, 7x7x13 turbine with 18 blades. Max burn rate 20 mB/t gives about 257k FE/t. Computer with wired modems to logic adapter, boiler valve and turbine valve plus an ender modem.
+- Turtles "Primus" and "Secundus" mine in the ATM mining dimension in endless line mode. An endless line ends at the world border (Secundus reached it at X 19727).
