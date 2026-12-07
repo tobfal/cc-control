@@ -181,7 +181,7 @@ Im Repo gibt es keine Tests. Ich habe in der Chat-Sitzung so geprüft:
 - Zeitzone für Logs und Anzeigen (Server UTC, Tobi UTC+1), angeboten, nicht gebaut.
 - Umweg um unzerstörbare Blöcke im Haupttunnel.
 - Pastebin-Logs: `pastebin.com/raw/<code>` blockt automatische Abrufe (robots.txt). In der Chat-Sitzung lief es nur über einen Browser. Auf Tobis PC sollte ein normales `curl` funktionieren.
-- `remote.lua` ist groß (gut 1.200 Zeilen). Falls es weiter wächst, über Aufteilen nachdenken. Die Remote lädt aktuell nur `config.lua` und `remote.lua` (`config.remoteFiles`), neue Dateien müssen dort und in der Selbst-Update-Funktion ergänzt werden.
+- `remote.lua` ist groß (knapp 1.300 Zeilen). Falls es weiter wächst, über Aufteilen nachdenken. Die Remote lädt aktuell nur `config.lua` und `remote.lua` (`config.remoteFiles`), neue Dateien müssen dort und in der Selbst-Update-Funktion ergänzt werden.
 
 ## 12. Umgang mit Tobi
 
