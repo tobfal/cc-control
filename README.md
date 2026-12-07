@@ -145,7 +145,7 @@ About five times a second the computer reads all values (in parallel, the time i
 | Turbine energy at "Stop at turbine energy" | 95% | at "Resume at turbine energy" (70%) |
 | Waste at "Max waste" | 90% | 30 points below the limit |
 
-Boiler and turbine limits only apply once the computer has seen a boiler or turbine, so a water cooled reactor without boiler works too.
+Boiler and turbine limits only apply once the computer has seen a boiler or turbine, so a water cooled reactor without boiler works too. Reactor, boiler or turbine only count as missing after one second without an answer, so a single failed read does not cause a SCRAM; the other limits act on the first reading.
 
 With "Auto restart" on (default) the reactor starts again "Restart delay" seconds (default 10) after every limit is fine again. Damage, a reactor that disappears while the program watches it and three SCRAMs of the same kind within 10 minutes (energy, steam and waste excluded) need a manual start. A reactor that is not formed yet when the program starts (for example while the server is still loading the chunks) does not need one. A trip is cleared as soon as the reactor is running again with every limit fine. The turbine energy limit works as a simple load control: when nobody uses the power the reactor stops and starts again when the turbine has room.
 

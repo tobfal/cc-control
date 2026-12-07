@@ -3,6 +3,7 @@ local PREFIX = "reactor."
 local TICK_SECONDS = 0.2
 local STATUS_SECONDS = 0.5
 local RESCAN_SECONDS = 5
+local MISSING_SECONDS = 1
 local MAX_EVENTS = 40
 local SENT_EVENTS = 12
 local FLAP_WINDOW = 600
@@ -263,11 +264,16 @@ local function below(value, limit)
 end
 
 local seen = {}
+local missingSince = {}
+
+local function missing(group)
+    return missingSince[group] ~= nil and os.clock() - missingSince[group] >= MISSING_SECONDS
+end
 
 local RULES = {
     {
         key = "reactor", latch = function() return seen.reactor == true end,
-        trip = function(d) return not d.reactor.online end,
+        trip = function() return missing("reactor") end,
         ok = function(d) return d.reactor.online end,
         text = function() return "reactor not found or not formed" end,
     },
@@ -297,7 +303,7 @@ local RULES = {
     },
     {
         key = "boiler", device = "boiler",
-        trip = function(d) return not d.boiler.online end,
+        trip = function() return missing("boiler") end,
         ok = function(d) return d.boiler.online end,
         text = function() return "boiler not found" end,
     },
@@ -315,7 +321,7 @@ local RULES = {
     },
     {
         key = "turbine", device = "turbine",
-        trip = function(d) return not d.turbine.online end,
+        trip = function() return missing("turbine") end,
         ok = function(d) return d.turbine.online end,
         text = function() return "turbine not found" end,
     },
@@ -429,6 +435,13 @@ local function tick()
     end
     data = sample()
     trackUsage(data)
+    for _, group in ipairs({ "reactor", "boiler", "turbine" }) do
+        if data[group].online then
+            missingSince[group] = nil
+        else
+            missingSince[group] = missingSince[group] or os.clock()
+        end
+    end
     if data.reactor.online then seen.reactor = true end
     if data.boiler.online then seen.boiler = true end
     if data.turbine.online then seen.turbine = true end
