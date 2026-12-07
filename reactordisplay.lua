@@ -1,7 +1,5 @@
 local BASE_PROTOCOL = "reactor"
 local PREFIX = "reactordisplay."
-local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
-local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
 local SAMPLE_SECONDS = 10
 local HISTORY_SIZE = 720
 local OFFLINE_SECONDS = 15
@@ -20,50 +18,10 @@ if not monitor then
     return
 end
 
-local function latestSha()
-    if not http then return nil end
-    local ok, response = pcall(http.get, API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
-    if not ok or not response then return nil end
-    local sha = (response.readAll() or ""):match("^%x+")
-    response.close()
-    if sha and #sha >= 7 then return sha end
-    return nil
-end
-
 local function selfUpdate(force)
-    local sha = latestSha()
-    if not sha and not force then return false end
-    local known = settings.get(PREFIX .. "sha")
-    if not force and known == nil then
-        settings.set(PREFIX .. "sha", sha)
-        settings.save()
-        return false
-    end
-    if not force and known == sha then return false end
-    monitor.setBackgroundColor(colors.black)
-    monitor.clear()
-    monitor.setCursorPos(2, 2)
-    monitor.setTextColor(colors.yellow)
-    monitor.write("Updating display...")
-    local bodies = {}
-    for _, path in ipairs({ "config.lua", "reactordisplay.lua" }) do
-        local response = http.get(RAW .. (sha or "main") .. "/" .. path .. (sha and "" or ("?t=" .. os.epoch("utc"))))
-        if not response then return false end
-        local body = response.readAll() or ""
-        response.close()
-        if not load(body, path) then return false end
-        bodies[path] = (body:gsub("\r\n", "\n"))
-    end
-    for path, body in pairs(bodies) do
-        local file = fs.open("/" .. path, "w")
-        file.write(body)
-        file.close()
-    end
-    if sha then
-        settings.set(PREFIX .. "sha", sha)
-        settings.save()
-    end
-    return true
+    local ok, config = pcall(dofile, "/config.lua")
+    if not ok or type(config) ~= "table" or type(config.selfUpdate) ~= "function" then return nil, "config.lua missing or outdated" end
+    return config.selfUpdate("reactordisplay", force)
 end
 
 if selfUpdate(false) then os.reboot() end
@@ -487,12 +445,14 @@ local function handleDisplay(id, message)
         rednet.send(id, displayStatus(), displayProtocol())
     elseif command == "update" then
         saveData()
-        if selfUpdate(true) then
-            displayReply(id, command, true, "updated, rebooting")
+        local updated, info = selfUpdate(true)
+        if updated then
+            displayReply(id, command, true, "updated to v" .. tostring(info) .. ", rebooting")
             sleep(0.5)
             os.reboot()
         end
-        displayReply(id, command, false, "update failed")
+        if updated == nil then return displayReply(id, command, false, "update failed: " .. tostring(info)) end
+        displayReply(id, command, true, "v" .. version .. " is up to date")
     elseif command == "reboot" then
         saveData()
         displayReply(id, command, true, "rebooting")
@@ -517,9 +477,11 @@ rednet.broadcast(displayStatus(), displayProtocol())
 local tickTimer = os.startTimer(1)
 local ticks = 0
 local lastUpdateCheck = now()
+local tickStarted = os.clock()
 draw()
 while true do
     local event, a, b, c = os.pullEvent()
+    local started = os.clock()
     if event == "rednet_message" and c == protocol() then
         remember(a, b)
         if type(b) == "table" and b.type == "status" and (current() == a) then draw() end
@@ -527,6 +489,7 @@ while true do
         handleDisplay(a, b)
     elseif event == "timer" and a == tickTimer then
         tickTimer = os.startTimer(1)
+        tickStarted = os.clock()
         ticks = ticks + 1
         blink = not blink
         if ticks % DISPLAY_SECONDS == 0 then rednet.broadcast(displayStatus(), displayProtocol()) end
@@ -573,5 +536,9 @@ while true do
         reactors = {}
         poll()
         draw()
+    end
+    if os.clock() > started and os.clock() - tickStarted >= 1 then
+        tickTimer = os.startTimer(1)
+        tickStarted = os.clock()
     end
 end

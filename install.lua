@@ -1,50 +1,29 @@
-local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
-local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
-
-local function resolveBase(fallback)
-    local response = http.get(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
-    if response then
-        local sha = (response.readAll() or ""):match("^%x+")
-        response.close()
-        if sha and #sha >= 7 then return RAW .. sha .. "/", sha end
-    end
-    return fallback, nil
-end
-
-local REPO, sha = resolveBase(RAW .. "main/")
-if sha then print("Installing commit " .. sha:sub(1, 7)) end
-
-local function download(path)
-    local stamp = os.epoch and os.epoch("utc") or math.random(1, 1000000000)
-    local response = http.get(REPO .. path .. (sha and "" or "?t=" .. stamp))
-    if not response then error("Download failed: " .. path) end
-    local body = response.readAll() or ""
-    response.close()
-    local file = fs.open("/" .. path, "w")
-    file.write((body:gsub("\r\n", "\n")))
-    file.close()
-    print("Installed " .. path)
-end
-
 local args = { ... }
-
-download("config.lua")
-local config = dofile("/config.lua")
-
 local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true }
+local program = programs[args[1]] and args[1] or "turtle"
 
-if programs[args[1]] then
-    download(args[1] .. ".lua")
-    local file = fs.open("/startup.lua", "w")
-    file.write('shell.run("/' .. args[1] .. '")\n')
+if not http then error("HTTP API is disabled", 0) end
+
+local response = http.get("https://raw.githubusercontent.com/tobfal/cc-control/main/config.lua?t=" .. os.epoch("utc"))
+if not response then error("Download failed: config.lua", 0) end
+local body = (response.readAll() or ""):gsub("\r\n", "\n")
+response.close()
+if not load(body, "=config.lua") then error("Broken file: config.lua", 0) end
+local file = fs.open("/config.lua", "w")
+file.write(body)
+file.close()
+
+local config = dofile("/config.lua")
+local changed, info = config.update(program, true)
+if not changed then error(tostring(info), 0) end
+for _, path in ipairs(changed) do print("Installed " .. path) end
+
+if program ~= "turtle" then
+    file = fs.open("/startup.lua", "w")
+    file.write('shell.run("/' .. program .. '")\n')
     file.close()
-    print(args[1] .. " installed.")
-else
-    for _, path in ipairs(config.files) do
-        if path ~= "config.lua" then download(path) end
-    end
 end
 
-print("Done, rebooting...")
+print(("%s v%s installed, rebooting..."):format(program, tostring(info)))
 sleep(1)
 os.reboot()

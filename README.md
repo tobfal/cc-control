@@ -28,7 +28,7 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `startup.lua` checks for updates and opens the menu
 - `menu.lua` arrow-key menu and settings
 - `strip.lua` the strip miner (`strip [branches] [length]` or `strip unload`)
-- `update.lua` downloads changed files from this repository
+- `update.lua` downloads changed files from this repository (see "Updates")
 - `comms.lua` remote status and commands over rednet
 - `slots.lua` moves the ender chest, modem and geo scanner into their slots and checks equipment
 - `tools.lua` swaps the pickaxe for the modem or geo scanner and back
@@ -184,6 +184,14 @@ wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=
 ```
 
 The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## Updates
+
+Every device checks for updates on its own: turtles, remote and reactor on every start, dashboard and reactor display also every 30 minutes. The check only loads `config.lua` from the `main` branch and compares `config.version`. Only when the version differs does the device ask the GitHub API for the newest commit and download its files from that commit, so all files come from the same state. Every file is checked with `load` and all of them are downloaded before anything is written; `config.lua` is written last. If a download fails, nothing changes. Commits that do not change the version (documentation, for example) therefore never make devices download or reboot.
+
+"Update" on the remote, U on a computer and "Check for updates" in the turtle menu skip the version check and compare every file, so they also fix files that were edited by hand. Without the GitHub API (60 requests per hour, shared by every computer on the server) they fall back to the `main` branch.
+
+Code shared by all devices lives in `config.lua` (`config.update`, `config.selfUpdate`, `config.programs` with the files of each program). `update.lua` is the turtle front end for it, `install.lua` uses it as well.
 
 ## Logs and diagnostics
 

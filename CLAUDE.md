@@ -26,9 +26,9 @@ Commands are `{ type = "command", command, target, seq, ... }`. Devices answer w
 
 ## Updates
 
-Devices update themselves from GitHub. The GitHub API (`/commits/main` with `Accept: application/vnd.github.sha`) gives the newest commit; files are then downloaded from `raw.githubusercontent.com/tobfal/cc-control/<sha>/`. When the API is not reachable (rate limit of 60 requests per hour per server IP is shared by all computers), manual updates fall back to the `main` branch with a `?t=` cache buster. The repository was called `cc-stripminer` before; GitHub redirects the old name.
+Devices update themselves from GitHub through `config.update(program, force)` in `config.lua`; `config.programs` lists the files of each program, `config.files` those of the turtles. The automatic check only fetches `main/config.lua?t=<epoch>` and compares `config.version`. Only when it differs (or with `force`, used by every manual update) does it ask the GitHub API (`/commits/main` with `Accept: application/vnd.github.sha`) for the newest commit and download from `raw.githubusercontent.com/tobfal/cc-control/<sha>/`; without the API (60 requests per hour, shared by all computers on the server) it falls back to `main` with a `?t=` cache buster. All files are downloaded and checked with `load` before any is written, `config.lua` last. The repository was called `cc-stripminer` before; GitHub redirects the old name.
 
-Every change that devices should pick up needs `config.version` in `config.lua` bumped (patch for fixes, minor for features). Remote, dashboard and displays mark devices with an older version with `*`.
+Every change that devices should pick up needs `config.version` in `config.lua` bumped (patch for fixes, minor for features), otherwise devices never update automatically. The pre-commit hook in `.githooks` refuses commits that change Lua files (except `install.lua`) without a version bump, and checks syntax when `luac` is installed. Activate it once per clone with `git config core.hooksPath .githooks`. Remote, dashboard and displays mark devices with an older version with `*`.
 
 ## Conventions
 

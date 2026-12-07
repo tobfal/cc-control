@@ -289,7 +289,7 @@ function handlers.refuel(id)
 end
 
 function handlers.update(id)
-    local ok, changed = pcall(dofile, "/update.lua")
+    local ok, changed = pcall(loadfile("/update.lua"), true)
     if not ok then return reply(id, "update", false, tostring(changed)) end
     local fresh = dofile("/config.lua")
     if #changed == 0 then return reply(id, "update", true, "v" .. tostring(fresh.version) .. " is up to date") end

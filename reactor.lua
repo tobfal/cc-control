@@ -1,7 +1,5 @@
 local BASE_PROTOCOL = "reactor"
 local PREFIX = "reactor."
-local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
-local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
 local TICK_SECONDS = 0.2
 local STATUS_SECONDS = 0.5
 local RESCAN_SECONDS = 5
@@ -80,41 +78,10 @@ local function set(key, value)
     settings.save()
 end
 
-local function latestSha()
-    if not http then return nil end
-    local ok, response = pcall(http.get, API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
-    if not ok or not response then return nil end
-    local sha = (response.readAll() or ""):match("^%x+")
-    response.close()
-    if sha and #sha >= 7 then return sha end
-    return nil
-end
-
 local function selfUpdate(force)
-    local sha = latestSha()
-    if not sha and not force then return false, "GitHub not reachable" end
-    local known = settings.get(PREFIX .. "sha")
-    if not force and known == nil then
-        set("sha", sha)
-        return false
-    end
-    if not force and known == sha then return false end
-    local bodies = {}
-    for _, path in ipairs({ "config.lua", "reactor.lua" }) do
-        local response = http.get(RAW .. (sha or "main") .. "/" .. path .. (sha and "" or ("?t=" .. os.epoch("utc"))))
-        if not response then return false, "download failed: " .. path end
-        local body = response.readAll() or ""
-        response.close()
-        if not load(body, path) then return false, "broken file: " .. path end
-        bodies[path] = (body:gsub("\r\n", "\n"))
-    end
-    for path, body in pairs(bodies) do
-        local file = fs.open("/" .. path, "w")
-        file.write(body)
-        file.close()
-    end
-    if sha then set("sha", sha) end
-    return true
+    local ok, config = pcall(dofile, "/config.lua")
+    if not ok or type(config) ~= "table" or type(config.selfUpdate) ~= "function" then return nil, "config.lua missing or outdated" end
+    return config.selfUpdate("reactor", force)
 end
 
 local function protocol()
@@ -785,9 +752,10 @@ local function handle(id, message)
         addEvent("renamed to " .. name, colors.lightBlue)
         respond(id, command, true, "renamed to " .. name)
     elseif command == "update" then
-        local ok, err = selfUpdate(true)
-        if not ok then return respond(id, command, false, err or "already up to date") end
-        respond(id, command, true, "updated, rebooting")
+        local updated, info = selfUpdate(true)
+        if updated == nil then return respond(id, command, false, "update failed: " .. tostring(info)) end
+        if not updated then return respond(id, command, true, "v" .. version .. " is up to date") end
+        respond(id, command, true, "updated to v" .. tostring(info) .. ", rebooting")
         addEvent("updated by " .. who, colors.lightBlue)
         sleep(0.5)
         os.reboot()
@@ -980,9 +948,9 @@ local function uiLoop()
                 term.clear()
                 term.setCursorPos(1, 1)
                 print("Updating...")
-                local ok, err = selfUpdate(true)
-                if ok then os.reboot() end
-                print(err or "already up to date")
+                local updated, info = selfUpdate(true)
+                if updated then os.reboot() end
+                print(updated == nil and ("Update failed: " .. tostring(info)) or ("v" .. version .. " is up to date"))
                 sleep(2)
             end
             timer = os.startTimer(1)

@@ -57,7 +57,7 @@ local function checkUpdates()
         print("update.lua not found.")
         return pause()
     end
-    local ok, changed = pcall(dofile, "/update.lua")
+    local ok, changed = pcall(loadfile("/update.lua"), true)
     if not ok then
         print("Update failed: " .. tostring(changed))
         return pause()

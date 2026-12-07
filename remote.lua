@@ -32,54 +32,20 @@ do
 end
 local version = config and tostring(config.version) or "?"
 
-local function latestSha()
-    if not http then return nil end
-    local response = http.get("https://api.github.com/repos/tobfal/cc-control/commits/main",
-        { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
-    if not response then return nil end
-    local sha = (response.readAll() or ""):match("^%x+")
-    response.close()
-    if sha and #sha >= 7 then return sha end
-    return nil
-end
-
 local function updateRemote(force)
-    local sha = latestSha()
-    if not sha and not force then return false, "GitHub not reachable" end
-    local known = settings.get("strip.remoteSha")
-    if not force and known == nil then
-        settings.set("strip.remoteSha", sha)
-        settings.save()
-        return false
-    end
-    if not force and known == sha then return false end
+    if not config or type(config.selfUpdate) ~= "function" then return nil, "config.lua missing or outdated" end
     term.setBackgroundColor(colors.black)
     term.setTextColor(colors.yellow)
     term.clear()
     term.setCursorPos(1, 1)
-    print("Updating remote...")
-    local base = "https://raw.githubusercontent.com/tobfal/cc-control/" .. (sha or "main") .. "/"
-    local suffix = sha and "" or ("?t=" .. os.epoch("utc"))
-    local bodies = {}
-    for _, path in ipairs({ "config.lua", "remote.lua" }) do
-        local response = http.get(base .. path .. suffix)
-        if not response then return false, "download failed: " .. path end
-        local body = response.readAll() or ""
-        response.close()
-        if not load(body, path) then return false, "broken file: " .. path end
-        bodies[path] = body
+    print(force and "Updating remote..." or "Checking for updates...")
+    local updated, info = config.selfUpdate("remote", force)
+    if updated then
+        print("Updated to v" .. tostring(info) .. ", rebooting...")
+        sleep(0.5)
+        os.reboot()
     end
-    for path, body in pairs(bodies) do
-        local file = fs.open("/" .. path, "w")
-        file.write(body)
-        file.close()
-    end
-    if sha then
-        settings.set("strip.remoteSha", sha)
-        settings.save()
-    end
-    sleep(0.5)
-    os.reboot()
+    return updated, info
 end
 
 updateRemote(false)
@@ -1269,8 +1235,8 @@ local function mainList()
             elseif a == keys.r then
                 poll()
             elseif a == keys.u then
-                local _, err = updateRemote(true)
-                notify("Update failed: " .. tostring(err))
+                local updated, info = updateRemote(true)
+                notify(updated == nil and ("Update failed: " .. tostring(info)) or ("Remote v" .. version .. " is up to date"))
             elseif a == keys.g then
                 changeGroup(false)
                 poll()

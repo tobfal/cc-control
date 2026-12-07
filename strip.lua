@@ -1278,7 +1278,7 @@ local ok, err = pcall(run)
 if not ok and type(err) == "table" then err = err.message or "error" end
 if ok and updateRequested then
     print("Updating, the run continues after the reboot.")
-    pcall(dofile, "/update.lua")
+    pcall(loadfile("/update.lua"), true)
     sleep(1)
     os.reboot()
 end

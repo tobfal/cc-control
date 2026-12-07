@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.14.4"
+config.version = "1.15.0"
 
 config.defaults = {
     branches = 10,
@@ -68,7 +68,10 @@ config.preferredFuel = {
     ["minecraft:coal_block"] = true,
 }
 
-config.repo = "https://raw.githubusercontent.com/tobfal/cc-control/main/"
+local RAW = "https://raw.githubusercontent.com/tobfal/cc-control/"
+local API = "https://api.github.com/repos/tobfal/cc-control/commits/main"
+
+config.repo = RAW .. "main/"
 
 config.files = {
     "startup.lua",
@@ -86,10 +89,106 @@ config.files = {
     "pos.lua",
 }
 
-config.remoteFiles = {
-    "config.lua",
-    "remote.lua",
+config.programs = {
+    remote = { "config.lua", "remote.lua" },
+    dashboard = { "config.lua", "dashboard.lua" },
+    reactor = { "config.lua", "reactor.lua" },
+    reactordisplay = { "config.lua", "reactordisplay.lua" },
 }
+
+function config.fileList(program)
+    if program == nil or program == "turtle" then return config.files end
+    return config.programs[program]
+end
+
+local function fetch(url, headers)
+    if not http then return nil, "http is disabled" end
+    local ok, response, reason = pcall(http.get, url, headers)
+    if not ok then return nil, tostring(response) end
+    if not response then return nil, reason or "no response" end
+    local body = response.readAll() or ""
+    response.close()
+    return (body:gsub("\r\n", "\n"))
+end
+
+local function cacheBuster()
+    return "?t=" .. tostring(os.epoch("utc"))
+end
+
+function config.latestVersion()
+    local body, err = fetch(RAW .. "main/config.lua" .. cacheBuster())
+    if not body then return nil, err end
+    local version = body:match('config%.version%s*=%s*"([^"]+)"')
+    if not version then return nil, "no version in config.lua" end
+    return version
+end
+
+local function latestSha()
+    local body = fetch(API, { ["Accept"] = "application/vnd.github.sha", ["User-Agent"] = "cc-control" })
+    local sha = body and body:match("^%x+")
+    if sha and #sha >= 7 then return sha end
+    return nil
+end
+
+local function readLocal(path)
+    if not fs.exists(path) then return nil end
+    local file = fs.open(path, "r")
+    if not file then return nil end
+    local content = file.readAll()
+    file.close()
+    return content
+end
+
+function config.update(program, force)
+    local latest, err = config.latestVersion()
+    if not latest and not force then return nil, err end
+    if latest == config.version and not force then return {}, latest end
+    local sha = latestSha()
+    local base = RAW .. (sha or "main") .. "/"
+    local suffix = sha and "" or cacheBuster()
+    local bodies, chunks = {}, {}
+    local function download(path)
+        if bodies[path] then return true end
+        local body, why = fetch(base .. path .. suffix)
+        if not body then return false, "download failed: " .. path .. " (" .. tostring(why) .. ")" end
+        local chunk = load(body, "=" .. path)
+        if not chunk then return false, "broken file: " .. path end
+        bodies[path], chunks[path] = body, chunk
+        return true
+    end
+    local ok, why = download("config.lua")
+    if not ok then return nil, why end
+    local loaded, fresh = pcall(chunks["config.lua"])
+    if not loaded or type(fresh) ~= "table" then return nil, "broken file: config.lua" end
+    local files = (type(fresh.fileList) == "function" and fresh.fileList(program)) or config.fileList(program)
+    if type(files) ~= "table" then return nil, "unknown program " .. tostring(program) end
+    for _, path in ipairs(files) do
+        ok, why = download(path)
+        if not ok then return nil, why end
+    end
+    local order = {}
+    for _, path in ipairs(files) do
+        if path ~= "config.lua" then order[#order + 1] = path end
+    end
+    order[#order + 1] = "config.lua"
+    local changed = {}
+    for _, path in ipairs(order) do
+        if bodies[path] ~= readLocal("/" .. path) then
+            local file = fs.open("/" .. path, "w")
+            if not file then return nil, "cannot write " .. path end
+            file.write(bodies[path])
+            file.close()
+            changed[#changed + 1] = path
+        end
+    end
+    return changed, tostring(fresh.version)
+end
+
+function config.selfUpdate(program, force)
+    local changed, info = config.update(program, force)
+    if not changed then return nil, info end
+    return #changed > 0, info
+end
 
 config.commonOres = {
     "osmium", "iron", "copper", "gold", "diamond", "redstone", "lapis", "emerald", "coal",
