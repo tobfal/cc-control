@@ -1,3 +1,20 @@
+local VIEW_KEY = "reactor"
+local VIEW_NAMES = { turtles = true, reactor = true, me = true }
+local hostArgs = { ... }
+local host = hostArgs[1] == "hosted" and type(displayHost) == "table" and displayHost or nil
+if not host and fs.exists("/display.lua") then
+    if settings.get("display.view") == nil then
+        settings.set("display.view", VIEW_KEY)
+        settings.save()
+    end
+    local startup = fs.open("/startup.lua", "w")
+    startup.write('shell.run("/display")\n')
+    startup.close()
+    shell.run("/display")
+    return
+end
+local leaveView
+
 local BASE_PROTOCOL = "reactor"
 local PREFIX = "reactordisplay."
 local SAMPLE_SECONDS = 10
@@ -21,10 +38,10 @@ end
 local function selfUpdate(force)
     local ok, config = pcall(dofile, "/config.lua")
     if not ok or type(config) ~= "table" or type(config.selfUpdate) ~= "function" then return nil, "config.lua missing or outdated" end
-    return config.selfUpdate("reactordisplay", force)
+    return config.selfUpdate("display", force)
 end
 
-if selfUpdate(false) then os.reboot() end
+if not host and selfUpdate(false) then os.reboot() end
 
 local modemSide
 for _, name in ipairs(peripheral.getNames()) do
@@ -138,12 +155,21 @@ local function fill(x, y, w, h, bg)
     end
 end
 
+local viewButton
+
 local function text(x, y, value, fg, bg)
     if y < 1 or y > mh or x > mw then return end
     win.setCursorPos(x, y)
     win.setTextColor(fg or colors.white)
     win.setBackgroundColor(bg or colors.black)
     win.write(tostring(value):sub(1, mw - x + 1))
+end
+
+viewButton = function(x, y, bg)
+    if not host then return end
+    local label = "[ View ]"
+    text(x, y, label, colors.yellow, bg)
+    buttons[#buttons + 1] = { x1 = x, y1 = y, x2 = x + #label - 1, y2 = y, action = function() leaveView = "choose" end }
 end
 
 local function clip(value, width)
@@ -325,6 +351,7 @@ local function drawHeader(id, entry, ids)
     text(2, 1, name, colors.white, colors.blue)
     local right = ("reactor v%s  display v%s  %s "):format(tostring(status.version or "?"), version, os.date("!%H:%M", math.floor(os.epoch("local") / 1000)))
     text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
+    viewButton(mw - #right - 9, 1, colors.blue)
     if #ids > 1 then
         local label = ("< %d/%d >"):format(1, #ids)
         for i, other in ipairs(ids) do
@@ -370,6 +397,7 @@ local function draw()
         local group = settings.get("strip.group")
         text(2, 4, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
         text(2, 5, "Display v" .. version, colors.gray)
+        viewButton(2, 7, colors.black)
         win.setVisible(true)
         return
     end
@@ -408,7 +436,7 @@ end
 
 local DISPLAY_BASE = "display"
 local DISPLAY_SECONDS = 60
-local DISPLAY_COMMANDS = { status = true, update = true, reboot = true, name = true, diag = true }
+local DISPLAY_COMMANDS = { status = true, update = true, reboot = true, name = true, diag = true, view = true }
 local displayHandled = {}
 
 local function displayProtocol()
@@ -418,7 +446,7 @@ local function displayProtocol()
 end
 
 local function displayStatus()
-    return { type = "status", kind = "display", program = "reactordisplay", id = os.getComputerID(),
+    return { type = "status", kind = "display", program = "display", view = VIEW_KEY, id = os.getComputerID(),
         label = os.getComputerLabel(), version = version }
 end
 
@@ -483,6 +511,14 @@ local function handleDisplay(id, message)
         displayReply(id, command, true, "rebooting")
         sleep(0.5)
         os.reboot()
+    elseif command == "view" then
+        local value = tostring(message.value or ""):lower()
+        if not VIEW_NAMES[value] then return displayReply(id, command, false, "view is turtles, reactor or me") end
+        if not host then return displayReply(id, command, false, "update the display first") end
+        settings.set("display.view", value)
+        settings.save()
+        displayReply(id, command, true, "showing " .. value)
+        if value ~= VIEW_KEY then leaveView = "switch" end
     elseif command == "name" then
         local name = tostring(message.value or "")
         if name == "" then return displayReply(id, command, false, "name expected") end
@@ -551,6 +587,8 @@ while true do
         saveData()
         if selfUpdate(true) then os.reboot() end
         draw()
+    elseif event == "key" and a == keys.v and host then
+        leaveView = "choose"
     elseif event == "key" and a == keys.g then
         term.clear()
         term.setCursorPos(1, 1)
@@ -565,5 +603,10 @@ while true do
     if os.clock() > started and os.clock() - tickStarted >= 1 then
         tickTimer = os.startTimer(1)
         tickStarted = os.clock()
+    end
+    if leaveView then
+        saveData()
+        host.result = leaveView
+        return
     end
 end

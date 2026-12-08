@@ -8,7 +8,7 @@ ComputerCraft programs for an ATM10 base, all updating themselves from this repo
 - **Reactor control** for a Mekanism fission reactor with boiler and turbine: automatic SCRAM, auto restart and burn rate control.
 - **ME bridge** backend for an Applied Energistics network: storage and energy overview, watched items with rates, automatic stock keeping through autocrafting.
 - **Remote** for a pocket computer that lists and controls turtles, reactors and ME bridges.
-- **Reactor display** for a big advanced monitor.
+- **Display** for big advanced monitors that shows the turtles, a reactor or an ME bridge, switchable at the monitor.
 - **Web gateway** that forwards commands from the internet (through ntfy.sh) to every device and sends answers and alarms back.
 
 This repository was called `cc-stripminer` before. Devices installed from the old name keep updating, GitHub forwards the old address.
@@ -42,7 +42,7 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `pos.lua` keeps track of the turtle's world position and facing
 - `remote.lua` the remote control for a pocket computer or computer (not installed on turtles)
 - `reactor.lua` the reactor controller (not installed on turtles)
-- `reactordisplay.lua` the reactor monitor display (not installed on turtles)
+- `display.lua` with `dashboard.lua`, `reactordisplay.lua` and `medisplay.lua` the monitor display and its three views (not installed on turtles)
 - `diag.lua` tests the geo scanner and equipment and writes `/diag.log` ("Diagnostics" in the menu)
 
 ### Name
@@ -112,10 +112,10 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 
 ### Dashboard
 
-A computer with an advanced monitor (bigger is better) and a wireless or ender modem shows a control center for all mining turtles of its group:
+The turtles view of the [display](#display) is a control center for all mining turtles of its group on an advanced monitor (bigger is better):
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 dashboard
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display turtles
 ```
 
 A summary bar shows how many turtles are in each state plus total ores per minute and ores. Each turtle has a card with its name, state, target ores, position, fuel bar, ores, ores per minute, scans, unloads, moves, version, runtime and last report, plus ores/min and fuel graphs when there is room. The fuel line shows the estimated time until the tank is empty, from the fuel used minus fuel gained over the last 30 minutes ("stable" when the turtle refuels itself faster than it burns). Ores today and in total are added up by the dashboard, so they survive turtle restarts, resumes and updates. The bottom line is an event ticker with the newest events first: state changes (mining, chest full, low fuel, no signal, idle and so on), new turtles, updates and target changes. Problems take over the card header and blink: chest full, out of fuel, low fuel (under 2000), no chest, and no signal for 3 minutes. Tap a card to open the detail view with all values, the items it mined today and in total (counted when unloaded into the ender chest, trash excluded, targets in green), a chart of the ores the turtle has seen in its scans (targets in green, fetched with the read-only `ores` query) graphs for ores per minute (averaged over 5 minutes), fuel and distance, and a bar chart of ores per day for the last 7 days. The dashboard only displays; control the turtles with the remote. History is sampled every 20 seconds while a turtle mines, kept for 3 hours and saved to /dashboard.dat every minute. Graphs use the 2x3 pixel characters of CC. The dashboard updates itself on start and every 30 minutes. Keys on the computer: Q quits, U updates now, G changes the group.
@@ -172,7 +172,7 @@ Events go to `/reactor.log`, and every 10 seconds a line with all values (mode, 
 
 ### Remote
 
-Reactors show up at the top of the remote's list, displays (turtle dashboard and reactor display) at the bottom with their version, and they can be updated, rebooted and renamed from there. Displays use the rednet protocol `display` (or `display:<group>`) and send their status every minute. They know `status`, `update`, `reboot`, `name` and `diag`.
+Reactors show up at the top of the remote's list, displays at the bottom with their version and view, and they can be switched to another view, updated, rebooted and renamed from there. Displays use the rednet protocol `display` (or `display:<group>`) and send their status every minute. They know `status`, `update`, `reboot`, `name`, `view` and `diag`.
 
 Reactors in the list show state, temperature, burn rate, turbine energy and production. The reactor menu has start, SCRAM / stop, burn rate, auto restart, safety limits, events, rename, update and reboot.
 
@@ -182,10 +182,10 @@ Energy values are shown in FE. If they are 2.5 times off compared to the turbine
 
 ## Reactor display
 
-A computer with an advanced monitor (5x3 or bigger is best) and a wireless or ender modem shows one reactor in big:
+The reactor view of the [display](#display) shows one reactor in big (5x3 monitor or bigger is best):
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 reactordisplay
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display reactor
 ```
 
 The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
@@ -225,13 +225,23 @@ ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type 
 
 ## ME display
 
-A computer with an advanced monitor (made for 143x52 characters at scale 0.5, the same size as the reactor display) and a wireless or ender modem shows one ME bridge:
+The ME view of the [display](#display) shows one ME bridge (made for 143x52 characters at scale 0.5, the same size as the reactor display):
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 medisplay
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display me
 ```
 
 The top shows the state, below are panels for energy (stored, input, usage, net, crafting CPUs), storage (item types, item count, item, fluid, chemical and external storage) and the turtle chest (imported items, last import, fuel sent, slots, fuel level, problems). Below are graphs for item storage, stored AE and items per minute coming from the turtles (every 20 seconds, 2 hours, saved to `/medisplay.dat`), the watched items with amount, minimum and change per hour, the items imported from the turtles, the most stored items and the events. With more than one ME bridge tap `< 1/2 >` in the title. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## Display
+
+One program for every monitor computer (advanced monitor plus wireless or ender modem). It shows one of three views: `turtles` (the [dashboard](#dashboard)), `reactor` ([reactor display](#reactor-display)) or `me` ([ME display](#me-display)). The view is kept in the setting `display.view` and survives restarts. To change it, tap `[ View ]` in the title line of the monitor (or press V on the computer) and tap one of the three boxes, or press 1, 2 or 3; without a choice the old view comes back after 60 seconds. The remote ("Show" in the display menu) and the web gateway (`<display> view reactor`) change it as well. Only the chosen view runs, so a display costs the same as before and adds no load on reactors or ME bridges, which broadcast their status anyway.
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display [turtles|reactor|me]
+```
+
+Installing `dashboard`, `reactordisplay` or `medisplay` installs the display with that view. Computers that still run one of the old programs switch to the display on their next update on their own: they keep their view and their startup file is changed to `display`. Displays answer `status` with program `display` and their `view`, and know the command `view` with `value` turtles, reactor or me.
 
 ## Web gateway
 
@@ -262,7 +272,7 @@ Instead of ntfy.sh the gateway can use an own ntfy server with access control (`
 
 ## Updates
 
-Every device checks for updates on its own: turtles, remote and reactor on every start, dashboard and reactor display also every 30 minutes. The check only loads `config.lua` from the `main` branch and compares `config.version`. Only when the version differs does the device ask the GitHub API for the newest commit and download its files from that commit, so all files come from the same state. Every file is checked with `load` and all of them are downloaded before anything is written; `config.lua` is written last. If a download fails, nothing changes. Commits that do not change the version (documentation, for example) therefore never make devices download or reboot.
+Every device checks for updates on its own: turtles, remote and reactor on every start, displays also every 30 minutes. The check only loads `config.lua` from the `main` branch and compares `config.version`. Only when the version differs does the device ask the GitHub API for the newest commit and download its files from that commit, so all files come from the same state. Every file is checked with `load` and all of them are downloaded before anything is written; `config.lua` is written last. If a download fails, nothing changes. Commits that do not change the version (documentation, for example) therefore never make devices download or reboot.
 
 "Update" on the remote, U on a computer and "Check for updates" in the turtle menu skip the version check and compare every file, so they also fix files that were edited by hand. Without the GitHub API (60 requests per hour, shared by every computer on the server) they fall back to the `main` branch.
 

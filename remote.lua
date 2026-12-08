@@ -16,7 +16,8 @@ local ME_PROTOCOL = groupProtocol(ME_BASE)
 local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
-local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display", gateway = "web gateway" }
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display", gateway = "web gateway", display = "display" }
+local VIEW_LABELS = { turtles = "turtles", reactor = "reactor", me = "ME" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
@@ -973,7 +974,9 @@ local function drawDisplayRow(id, row, bg, selectedRow)
     local name = nameOf(id) .. (outdated(status) and "*" or "")
     writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
     writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
-    local detail = (" %s v%s"):format(PROGRAM_NAMES[status.program] or tostring(status.program), tostring(status.version))
+    local program = PROGRAM_NAMES[status.program] or tostring(status.program)
+    if status.view then program = program .. ": " .. (VIEW_LABELS[status.view] or tostring(status.view)) end
+    local detail = (" %s v%s"):format(program, tostring(status.version))
     local job = activeJob(id)
     if job then detail = " " .. job.label .. "..." end
     writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
@@ -987,7 +990,7 @@ local function displayMenu(id)
         local state, color = displayState(entry)
         local lines = {
             { state, color },
-            { PROGRAM_NAMES[status.program] or tostring(status.program) },
+            { (PROGRAM_NAMES[status.program] or tostring(status.program)) .. (status.view and (": " .. (VIEW_LABELS[status.view] or tostring(status.view))) or "") },
             { ("v%s%s"):format(tostring(status.version), outdated(status) and " (outdated)" or ""), outdated(status) and colors.orange or nil },
         }
         local job = activeJob(id)
@@ -1007,6 +1010,14 @@ local function displayMenu(id)
                 { "Reboot", simple("reboot") },
                 { "Rename", rename },
             }
+            if status.program == "display" then
+                table.insert(actions, 1, { "Show", function(target)
+                    local options = { "Turtles", "Reactor", "ME" }
+                    local keys = { "turtles", "reactor", "me" }
+                    local picked = choose("Show on " .. nameOf(target), options)
+                    if picked then startJob(target, "view", { value = keys[picked] }, "show " .. keys[picked]) end
+                end })
+            end
             local list = {}
             for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
             return list

@@ -1,5 +1,5 @@
 local args = { ... }
-local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true, mebridge = true, medisplay = true, gateway = true }
+local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true, mebridge = true, medisplay = true, gateway = true, display = true }
 local program = programs[args[1]] and args[1] or "turtle"
 
 if not http then error("HTTP API is disabled", 0) end
@@ -17,6 +17,15 @@ local config = dofile("/config.lua")
 local changed, info = config.update(program, true)
 if not changed then error(tostring(info), 0) end
 for _, path in ipairs(changed) do print("Installed " .. path) end
+
+local OLD_DISPLAYS = { dashboard = "turtles", reactordisplay = "reactor", medisplay = "me" }
+local VIEWS = { turtles = true, reactor = true, me = true }
+local view = OLD_DISPLAYS[program] or (program == "display" and VIEWS[args[2]] and args[2])
+if view then
+    settings.set("display.view", view)
+    settings.save()
+end
+if OLD_DISPLAYS[program] then program = "display" end
 
 if program ~= "turtle" then
     file = fs.open("/startup.lua", "w")

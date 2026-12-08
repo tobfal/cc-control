@@ -346,7 +346,7 @@ local function stateText(id)
         if status.phase == "waiting" then return "out of fuel" end
         return tostring(status.phase or "?"):gsub("_", " ") .. (status.saved and " (saved run)" or "")
     elseif entry.kind == "display" then
-        return tostring(status.program or "display")
+        return tostring(status.program or "display") .. (status.view and (" " .. tostring(status.view)) or "")
     end
     return tostring(status.state or "?")
 end
@@ -687,7 +687,7 @@ local HELP = table.concat({
     "Turtle: start, resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
     "Reactor: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
-    "Display: update, reboot, name <new>",
+    "Display: view turtles|reactor|me, update, reboot, name <new>",
     "Args can also be key=value. JSON like {\"target\":4,\"command\":\"burn\",\"value\":10} is sent as it is.",
 }, "\n")
 

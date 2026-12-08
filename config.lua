@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.21.3"
+config.version = "1.22.0"
 
 config.defaults = {
     branches = 10,
@@ -91,12 +91,13 @@ config.files = {
 
 config.programs = {
     remote = { "config.lua", "remote.lua" },
-    dashboard = { "config.lua", "dashboard.lua" },
+    dashboard = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },
     reactor = { "config.lua", "reactor.lua" },
-    reactordisplay = { "config.lua", "reactordisplay.lua" },
+    reactordisplay = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },
     mebridge = { "config.lua", "mebridge.lua" },
-    medisplay = { "config.lua", "medisplay.lua" },
+    medisplay = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },
     gateway = { "config.lua", "gateway.lua" },
+    display = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },
 }
 
 function config.fileList(program)
