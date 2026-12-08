@@ -1175,7 +1175,7 @@ local function meChest(id)
     local status = storages[id] and storages[id].status or {}
     local chest = type(status.chest) == "table" and status.chest or {}
     local info = {}
-    for _, line in ipairs(wrap(chest.name or chest.note or "no chest", w)) do info[#info + 1] = { line, chest.name and colors.lime or colors.gray } end
+    for _, line in ipairs(wrap(chest.name and (chest.mode == "side" and (chest.name .. " of the bridge") or chest.name) or chest.note or "no chest", w)) do info[#info + 1] = { line, chest.name and colors.lime or colors.gray } end
     local choice = choose("Turtle chest", {
         "Pick chest",
         ("Fuel to keep: %s"):format(short(chest.keep)),
@@ -1183,7 +1183,7 @@ local function meChest(id)
         "Turn off",
     }, info)
     if choice == 1 then
-        local value = ask("Chest peripheral", "name like enderstorage:ender_chest_0, empty = automatic")
+        local value = ask("Chest", "side of the bridge (up, down, north, south, east, west) or peripheral name, empty = automatic")
         if value then startJob(id, "chest", { value = value }, "chest " .. (value == "" and "auto" or value)) end
     elseif choice == 2 then
         local keep = tonumber(ask("Fuel to keep", "items, 0 = none"))
@@ -1211,7 +1211,8 @@ local function meMenu(id)
             if storage.cpus then lines[#lines + 1] = { ("CPUs %d busy of %d"):format(storage.cpusBusy or 0, storage.cpus), storage.cpus == 0 and colors.orange or nil } end
             local chest = type(status.chest) == "table" and status.chest or {}
             if chest.name then
-                lines[#lines + 1] = { ("Chest %s/%s fuel %s/%s"):format(tostring(chest.used or "?"), tostring(chest.size or "?"), short(chest.fuel), short(chest.keep)), chest.err and colors.orange or nil }
+                local where = chest.size and (" " .. tostring(chest.used or "?") .. "/" .. tostring(chest.size)) or ""
+                lines[#lines + 1] = { ("Chest%s fuel %s/%s"):format(where, short(chest.fuel), short(chest.keep)), chest.err and colors.orange or nil }
                 lines[#lines + 1] = { "Imported " .. short(chest.imported) .. " items", colors.lightGray }
                 if chest.err then
                     for _, line in ipairs(wrap(chest.err, w)) do lines[#lines + 1] = { line, colors.orange } end

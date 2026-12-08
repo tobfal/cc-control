@@ -311,7 +311,7 @@ local function drawChest(status, x, y, w, h)
         text(x, y + 2, clip(c.note or "not connected", w), colors.gray)
         return
     end
-    row(x, y + 2, w, "Chest", c.name, colors.lightGray)
+    row(x, y + 2, w, "Chest", c.mode == "side" and (c.name .. " of the bridge") or c.name, colors.lightGray)
     row(x, y + 3, w, "Imported", short(c.imported) .. " items")
     row(x, y + 4, w, "Last import", c.ago and (duration(c.ago) .. " ago") or "-")
     row(x, y + 5, w, "Fuel sent", short(c.exported) .. " " .. tostring(c.fuelItem or ""):gsub("^.*:", ""))

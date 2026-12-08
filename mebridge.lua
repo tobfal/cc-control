@@ -406,7 +406,15 @@ CAPS[#CAPS + 1] = {
     end,
 }
 
-state.chest = { imported = 0, exported = 0, byName = {} }
+state.chest = { imported = 0, exported = 0, byName = {}, probed = -1000 }
+
+local DIRECTIONS = { "up", "down", "north", "south", "east", "west" }
+local IS_DIRECTION = {}
+for _, dir in ipairs(DIRECTIONS) do IS_DIRECTION[dir] = true end
+local PROBE_SECONDS = 60
+local FULL_SECONDS = 60
+local CHEST_SLOTS = 27
+local EVERYTHING = 100000
 
 local function chestSetting()
     local value = settings.get(PREFIX .. "chest")
@@ -422,26 +430,166 @@ local function fuelKeep()
     return tonumber(settings.get(PREFIX .. "fuelKeep")) or 128
 end
 
-local function findChest()
+local function probeSides()
+    local chest = state.chest
+    chest.probed = os.clock()
+    local found, tasks = {}, {}
+    for i, dir in ipairs(DIRECTIONS) do
+        tasks[i] = function()
+            local moved, why = api({ "importItem" }, { name = fuelItem(), count = 0 }, dir)
+            if moved ~= nil and why == nil then found[#found + 1] = dir end
+        end
+    end
+    parallel.waitForAll(table.unpack(tasks))
+    table.sort(found)
+    chest.sides = found
+end
+
+local function locateChest()
+    local chest = state.chest
     local wanted = chestSetting()
-    if wanted == "off" then return nil, "off" end
+    if wanted == "off" then return nil, nil, "off" end
+    if IS_DIRECTION[wanted] then return wanted, "side" end
     if wanted ~= "" then
-        if peripheral.isPresent(wanted) then return wanted end
-        return nil, wanted .. " not found on the cable"
+        if peripheral.isPresent(wanted) then return wanted, "name" end
+        return nil, nil, wanted .. " not found on the cable"
     end
     local found = {}
     for _, name in ipairs(peripheral.getNames()) do
         if name:find("ender_chest", 1, true) and peripheral.hasType(name, "inventory") then found[#found + 1] = name end
     end
-    if #found == 1 then return found[1] end
-    if #found == 0 then return nil, "no ender chest on the cable" end
     table.sort(found)
-    return nil, ("%d ender chests on the cable, pick one: %s"):format(#found, table.concat(found, " "))
+    if #found == 1 then return found[1], "name" end
+    if #found > 1 then return nil, nil, ("%d ender chests on the cable, pick one: %s"):format(#found, table.concat(found, " ")) end
+    if not chest.sides or os.clock() - chest.probed >= PROBE_SECONDS then probeSides() end
+    if #chest.sides == 1 then return chest.sides[1], "side" end
+    if #chest.sides > 1 then return nil, nil, "inventories " .. table.concat(chest.sides, ", ") .. " of the bridge, pick one" end
+    return nil, nil, "no ender chest next to the bridge or on the cable"
 end
 
-local function reason(err)
-    if err == "INVENTORY_NOT_FOUND" then return "the bridge can not reach the chest, connect the bridge with a wired modem to the same cable" end
+local function reason(err, mode)
+    if err == "INVENTORY_NOT_FOUND" then
+        if mode == "side" then return "no chest there next to the bridge" end
+        return "the bridge can not reach the chest, the computer and the bridge must be on the same cable"
+    end
     return tostring(err or "ME did not take everything")
+end
+
+local function moved(value)
+    return math.max(0, math.floor(tonumber(value) or 0))
+end
+
+local function exportFuel(target, fuel, count)
+    local total, why = 0, nil
+    for _ = 1, 8 do
+        if total >= count then break end
+        local value
+        value, why = api({ "exportItem" }, { name = fuel, count = count - total }, target)
+        if moved(value) == 0 then break end
+        total = total + moved(value)
+    end
+    return total, why
+end
+
+local function importNamed(chest, target, fuel, keep)
+    local ok, list = pcall(peripheral.call, target, "list")
+    if not ok or type(list) ~= "table" then return 0, "can not read " .. target end
+    local okSize, size = pcall(peripheral.call, target, "size")
+    chest.size = okSize and size or nil
+    local fuelSlots, fuelHave, jobs, used = {}, 0, {}, 0
+    for slot, item in pairs(list) do
+        used = used + 1
+        if keep > 0 and item.name == fuel then
+            fuelSlots[#fuelSlots + 1] = { slot = slot, count = item.count }
+            fuelHave = fuelHave + item.count
+        else
+            jobs[#jobs + 1] = { slot = slot, name = item.name, count = item.count }
+        end
+    end
+    local excess = keep > 0 and fuelHave - keep or 0
+    table.sort(fuelSlots, function(a, b) return a.slot > b.slot end)
+    for _, entry in ipairs(fuelSlots) do
+        if excess <= 0 then break end
+        local count = math.min(excess, entry.count)
+        jobs[#jobs + 1] = { slot = entry.slot, name = fuel, count = count, fuel = true }
+        excess = excess - count
+    end
+    local tasks = {}
+    for i, job in ipairs(jobs) do
+        tasks[i] = function()
+            local value, why = api({ "importItem" }, { name = job.name, fromSlot = job.slot - 1, count = job.count }, target)
+            job.moved, job.err = moved(value), why
+        end
+    end
+    if #tasks > 0 then parallel.waitForAll(table.unpack(tasks)) end
+    local total, failed = 0, nil
+    for _, job in ipairs(jobs) do
+        total = total + job.moved
+        if job.moved > 0 then chest.byName[job.name] = (chest.byName[job.name] or 0) + job.moved end
+        if job.fuel then fuelHave = fuelHave - job.moved end
+        if job.moved >= job.count and not job.fuel then used = used - 1 end
+        if job.moved < job.count and not failed then failed = reason(job.err, "name") end
+    end
+    chest.fuelNote = nil
+    if keep > 0 and fuelHave < keep then
+        local sent, why = exportFuel(target, fuel, keep - fuelHave)
+        if sent > 0 and fuelHave == 0 then used = used + 1 end
+        fuelHave = fuelHave + sent
+        chest.exported = chest.exported + sent
+        if sent == 0 then
+            if why == "INVENTORY_NOT_FOUND" then failed = failed or reason(why, "name") else chest.fuelNote = "no " .. fuel .. " in ME" end
+        end
+    end
+    chest.fuel, chest.used = fuelHave, used
+    return total, failed
+end
+
+local function importSide(chest, target, fuel, keep)
+    chest.size, chest.used = nil, nil
+    local reserved = keep > 0 and math.ceil(keep / 64) or 0
+    local total, failed = 0, nil
+    if keep <= 0 or not chest.fullAt or os.clock() - chest.fullAt >= FULL_SECONDS then
+        chest.fullAt = os.clock()
+        local fuelIn, why = 0, nil
+        if keep > 0 then
+            local value
+            value, why = api({ "importItem" }, { name = fuel, count = EVERYTHING }, target)
+            fuelIn = moved(value)
+            if why == "INVENTORY_NOT_FOUND" then return 0, reason(why, "side") end
+        end
+        local value
+        value, why = api({ "importItem" }, { count = EVERYTHING }, target)
+        if why == "INVENTORY_NOT_FOUND" then return 0, reason(why, "side") end
+        total = moved(value)
+        local before = chest.fuel or 0
+        if fuelIn > before then
+            total = total + fuelIn - before
+            chest.byName[fuel] = (chest.byName[fuel] or 0) + fuelIn - before
+        end
+        chest.fuelNote = nil
+        if keep > 0 then
+            local sent = exportFuel(target, fuel, keep)
+            if sent == 0 then chest.fuelNote = "no " .. fuel .. " in ME" end
+            chest.exported = chest.exported + math.max(0, sent - math.min(fuelIn, before))
+            chest.fuel = sent
+        else
+            chest.fuel = 0
+        end
+    else
+        local tasks, results = {}, {}
+        for slot = reserved, CHEST_SLOTS - 1 do
+            tasks[#tasks + 1] = function()
+                local value, why = api({ "importItem" }, { fromSlot = slot, count = 64 }, target)
+                results[#results + 1] = { moved = moved(value), err = why }
+            end
+        end
+        parallel.waitForAll(table.unpack(tasks))
+        for _, result in ipairs(results) do
+            total = total + result.moved
+            if result.err and not failed then failed = reason(result.err, "side") end
+        end
+    end
+    return total, failed
 end
 
 CAPS[#CAPS + 1] = {
@@ -450,76 +598,23 @@ CAPS[#CAPS + 1] = {
     run = function()
         local chest = state.chest
         if not state.online then return end
-        local name, err = findChest()
-        if name ~= chest.name then
-            if name then addEvent("turtle chest " .. name, colors.lime) end
-            chest.name = name
+        local target, mode, note = locateChest()
+        if target ~= chest.name then
+            if target then addEvent("turtle chest " .. (mode == "side" and (target .. " of the bridge") or target), colors.lime) end
+            chest.name, chest.fullAt, chest.fuel = target, nil, nil
         end
-        chest.err = nil
-        chest.note = err
-        if not name then return end
-        local ok, list = pcall(peripheral.call, name, "list")
-        if not ok or type(list) ~= "table" then
-            chest.err = "can not read " .. name
-            return
-        end
-        local okSize, size = pcall(peripheral.call, name, "size")
-        chest.size = okSize and size or nil
+        chest.mode, chest.note, chest.err = mode, note, nil
+        if not target then return end
         local fuel, keep = fuelItem(), fuelKeep()
-        local fuelSlots, fuelHave, jobs, used = {}, 0, {}, 0
-        for slot, item in pairs(list) do
-            used = used + 1
-            if keep > 0 and item.name == fuel then
-                fuelSlots[#fuelSlots + 1] = { slot = slot, count = item.count }
-                fuelHave = fuelHave + item.count
-            else
-                jobs[#jobs + 1] = { slot = slot, name = item.name, count = item.count }
-            end
-        end
-        local excess = keep > 0 and fuelHave - keep or 0
-        table.sort(fuelSlots, function(a, b) return a.slot > b.slot end)
-        for _, entry in ipairs(fuelSlots) do
-            if excess <= 0 then break end
-            local count = math.min(excess, entry.count)
-            jobs[#jobs + 1] = { slot = entry.slot, name = fuel, count = count, fuel = true }
-            excess = excess - count
-        end
-        local tasks = {}
-        for i, job in ipairs(jobs) do
-            tasks[i] = function()
-                local moved, why = api({ "importItem" }, { name = job.name, fromSlot = job.slot - 1, count = job.count }, name)
-                job.moved = math.max(0, math.floor(tonumber(moved) or 0))
-                job.err = why
-            end
-        end
-        if #tasks > 0 then parallel.waitForAll(table.unpack(tasks)) end
-        local total, failed = 0, nil
-        for _, job in ipairs(jobs) do
-            total = total + job.moved
-            if job.moved > 0 then chest.byName[job.name] = (chest.byName[job.name] or 0) + job.moved end
-            if job.fuel then fuelHave = fuelHave - job.moved end
-            if job.moved >= job.count and not job.fuel then used = used - 1 end
-            if job.moved < job.count and not failed then failed = reason(job.err) end
-        end
-        local exported = 0
-        chest.fuelNote = nil
-        if keep > 0 and fuelHave < keep then
-            local moved, why = api({ "exportItem" }, { name = fuel, count = keep - fuelHave }, name)
-            exported = math.max(0, math.floor(tonumber(moved) or 0))
-            if exported > 0 and fuelHave == 0 then used = used + 1 end
-            fuelHave = fuelHave + exported
-            if exported == 0 then
-                if why == "INVENTORY_NOT_FOUND" then
-                    failed = failed or reason(why)
-                else
-                    chest.fuelNote = "no " .. fuel .. " in ME"
-                end
-            end
+        local total, failed
+        if mode == "side" then
+            total, failed = importSide(chest, target, fuel, keep)
+            if failed == reason("INVENTORY_NOT_FOUND", "side") then chest.probed = -1000 end
+        else
+            total, failed = importNamed(chest, target, fuel, keep)
         end
         chest.imported = chest.imported + total
-        chest.exported = chest.exported + exported
-        chest.fuel, chest.keep, chest.fuelItem, chest.used = fuelHave, keep, fuel, used
-        chest.err = failed
+        chest.keep, chest.fuelItem, chest.err = keep, fuel, failed
         if total > 0 then
             chest.last = os.clock()
             addEvent(("imported %s items from the turtle chest"):format(short(total)), colors.lightBlue)
@@ -533,9 +628,9 @@ CAPS[#CAPS + 1] = {
             if chest.note and chest.note ~= "off" then return { { "Turtle chest: " .. chest.note, colors.gray } } end
             return {}
         end
+        local where = chest.mode == "side" and (chest.name .. " of the bridge") or (tostring(chest.used or "?") .. "/" .. tostring(chest.size or "?") .. " slots")
         return {
-            { ("Turtle chest %s/%s slots, %s %s/%s, imported %s"):format(tostring(chest.used or "?"), tostring(chest.size or "?"),
-                (chest.fuelItem or "?"):gsub("^.*:", ""), short(chest.fuel), short(chest.keep), short(chest.imported)),
+            { ("Turtle chest %s, %s %s/%s, imported %s"):format(where, (chest.fuelItem or "?"):gsub("^.*:", ""), short(chest.fuel), short(chest.keep), short(chest.imported)),
                 chest.err and colors.orange or colors.white },
             chest.err and { chest.err, colors.orange } or nil,
         }
@@ -573,7 +668,7 @@ local function chestStatus()
     table.sort(list, function(a, b) return a.amount > b.amount end)
     while #list > 10 do table.remove(list) end
     return {
-        name = chest.name, note = chest.note, err = chest.err, size = chest.size, used = chest.used,
+        name = chest.name, mode = chest.mode, note = chest.note, err = chest.err, size = chest.size, used = chest.used,
         fuel = chest.fuel, keep = chest.keep, fuelItem = chest.fuelItem, fuelNote = chest.fuelNote,
         imported = chest.imported, exported = chest.exported, ago = chest.last and math.floor(os.clock() - chest.last) or nil,
         top = list,
@@ -691,11 +786,16 @@ end
 
 local function setChest(value)
     value = tostring(value or "")
-    if value ~= "" and value ~= "off" and not peripheral.isPresent(value) then return false, value .. " not found on the cable" end
+    value = value:lower()
+    if value ~= "" and value ~= "off" and not IS_DIRECTION[value] and not peripheral.isPresent(value) then
+        return false, value .. " is no direction (up, down, north, south, east, west) and not on the cable"
+    end
     settings.set(PREFIX .. "chest", value)
     settings.save()
     state.chest.lastFail = nil
-    local text = value == "" and "turtle chest: find automatically" or (value == "off" and "turtle chest off" or ("turtle chest " .. value))
+    state.chest.probed = -1000
+    local text = value == "" and "turtle chest: find automatically" or (value == "off" and "turtle chest off"
+        or ("turtle chest " .. value .. (IS_DIRECTION[value] and " of the bridge" or "")))
     addEvent(text, colors.lightBlue)
     return true, text
 end
@@ -1094,7 +1194,7 @@ local function uiLoop()
                     end
                 end
             elseif key == "t" then
-                local value = ask("Turtle chest peripheral", "current: " .. (chestSetting() == "" and "automatic" or chestSetting()) .. ", empty = automatic, off = off")
+                local value = ask("Turtle chest", "current: " .. (chestSetting() == "" and "automatic" or chestSetting()) .. ", side of the bridge (up, down, north, ...), peripheral name, empty = automatic, off = off")
                 if value then
                     local _, text = setChest(value)
                     local keep = ask("Fuel to keep in the chest", ("now %d %s, 0 = none, Enter = keep"):format(fuelKeep(), fuelItem()))
