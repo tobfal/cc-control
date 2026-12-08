@@ -33,10 +33,11 @@ local function selfUpdate(force)
     return config.selfUpdate("mebridge", force)
 end
 
-local function protocol()
+local function protocol(base)
+    base = base or BASE_PROTOCOL
     local group = settings.get("strip.group")
-    if type(group) == "string" and group ~= "" then return BASE_PROTOCOL .. ":" .. group end
-    return BASE_PROTOCOL
+    if type(group) == "string" and group ~= "" then return base .. ":" .. group end
+    return base
 end
 
 local modemSide
@@ -588,10 +589,7 @@ local function importSide(chest, target, fuel, keep)
         if why == "INVENTORY_NOT_FOUND" then return 0, reason(why, "side") end
         total = moved(value)
         local before = chest.fuel or 0
-        if fuelIn > before then
-            total = total + fuelIn - before
-            chest.byName[fuel] = (chest.byName[fuel] or 0) + fuelIn - before
-        end
+        if fuelIn > before then total = total + fuelIn - before end
         chest.fuelNote = nil
         if keep > 0 then
             local sent = exportFuel(target, fuel, keep)
@@ -686,6 +684,24 @@ CAPS[#CAPS + 1] = {
         state.top, state.types, state.totalItems = top, #entries, total
     end,
 }
+
+local turtleMined = {}
+
+local function trackTurtle(id, message)
+    if type(message) ~= "table" or message.type ~= "status" or type(message.stats) ~= "table" or type(message.stats.mined) ~= "table" then return end
+    local chest = state.chest
+    local last = turtleMined[id]
+    local copy = {}
+    for name, count in pairs(message.stats.mined) do
+        if type(name) == "string" and type(count) == "number" then
+            copy[name] = count
+            local before = last and last[name] or 0
+            local delta = count >= before and count - before or count
+            if last and delta > 0 and chest.mode == "side" then chest.byName[name] = (chest.byName[name] or 0) + delta end
+        end
+    end
+    turtleMined[id] = copy
+end
 
 local function chestStatus()
     local chest = state.chest
@@ -1066,6 +1082,8 @@ local function netLoop()
             local ok, err = pcall(handle, id, message)
             if not ok and err == TERMINATED then error(err, 0) end
             if not ok then addEvent("command error: " .. tostring(err), colors.red) end
+        elseif proto == protocol("stripminer") then
+            pcall(trackTurtle, id, message)
         end
     end
 end
