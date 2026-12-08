@@ -417,6 +417,7 @@ end
 local function stateOf()
     if not data.reactor.online then return "NOT FOUND", colors.gray end
     if data.reactor.active then return "RUNNING", colors.lime end
+    if trip and trip.key == "idle" and mode == "auto" and trip.waiting then return "WAITING: " .. trip.waiting, colors.orange end
     if trip and trip.key ~= "idle" then
         local text = "SCRAM: " .. trip.text
         if trip.latched then return text .. " (start manually)", colors.red end
@@ -434,6 +435,7 @@ local function detailOf()
     if not trip or data.reactor.active then return nil end
     if trip.latched then return "manual start needed" end
     if mode ~= "auto" then return nil end
+    if trip.key == "idle" and trip.waiting then return get("autoRestart") and "starts on its own when ok" or "auto restart is off" end
     if trip.resolved and trip.waiting then return "after SCRAM: " .. trip.text end
     if trip.waiting then return "waiting for: " .. trip.waiting end
     if not get("autoRestart") then return "auto restart is off" end
