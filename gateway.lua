@@ -952,6 +952,7 @@ local function mainLoop()
             if kind == "display" then
                 remember(a, b, kind)
                 handleDisplay(a, b)
+                onReply(a, b)
             elseif kind then
                 remember(a, b, kind)
                 onReply(a, b)
