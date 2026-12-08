@@ -208,10 +208,42 @@ local function draw()
     term.write(("S server T topic A alerts U update Q quit"):sub(1, w))
 end
 
+local LOG_FILE = "/gateway.log"
+local LOG_LIMIT = 60000
+
+local function writeLog(text)
+    if fs.exists(LOG_FILE) and fs.getSize(LOG_FILE) > LOG_LIMIT then
+        if fs.exists(LOG_FILE .. ".old") then fs.delete(LOG_FILE .. ".old") end
+        fs.move(LOG_FILE, LOG_FILE .. ".old")
+    end
+    local file = fs.open(LOG_FILE, "a")
+    if file then
+        file.writeLine(os.date("%Y-%m-%d %H:%M:%S ") .. tostring(text))
+        file.close()
+    end
+end
+
 local function addLine(text)
     table.insert(logLines, 1, os.date("%H:%M ") .. tostring(text))
     while #logLines > 100 do table.remove(logLines) end
+    pcall(writeLog, text)
     os.queueEvent("gateway_redraw")
+end
+
+local function logTail(limit)
+    local parts = {}
+    for _, path in ipairs({ LOG_FILE .. ".old", LOG_FILE }) do
+        if fs.exists(path) then
+            local file = fs.open(path, "r")
+            if file then
+                parts[#parts + 1] = file.readAll() or ""
+                file.close()
+            end
+        end
+    end
+    local text = table.concat(parts)
+    if #text > limit then text = text:sub(#text - limit + 1) end
+    return text
 end
 
 local function publish(body, title, priority, extra)
@@ -553,7 +585,7 @@ local function ownDiag()
             for _, id in ipairs(sortedIds()) do lines[#lines + 1] = deviceLine(id) end
             return lines
         end },
-        { "gateway log (newest first)", function() return logLines end },
+        { "/gateway.log (end)", function() return logTail(8000) end },
     })
 end
 
@@ -649,7 +681,7 @@ local HELP = table.concat({
     "list: all devices",
     "status <device>: details, raw <device>: full status as file",
     "<device> <command> [args]: device is a name or #id",
-    "diag: diagnostics of all devices as file",
+    "diag: diagnostics of all devices as file, log: gateway log as file",
     "update: update outdated devices",
     "alerts on|off",
     "Turtle: start, resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
@@ -664,6 +696,7 @@ local function runText(text)
     if text == "" then return end
     addLine("> " .. text)
     local function answer(body, title)
+        addLine("< " .. tostring(body):match("^[^\n]*"))
         publish(body, title or text:sub(1, 60), nil, { answer = true })
     end
     if text:sub(1, 1) == "{" then
@@ -698,6 +731,9 @@ local function runText(text)
         return answer(detailText(id), nameOf(id))
     end
     if first == "diag" then return collectDiag(answer) end
+    if first == "log" and rest == "" then
+        return publish(logTail(LOG_LIMIT), "Gateway log", nil, { answer = true, filename = "gateway.log", message = "gateway log" })
+    end
     if first == "update" and rest == "" then
         local updated, info = selfUpdate(true)
         if updated then
@@ -906,7 +942,6 @@ local function mainLoop()
         settings.save()
         updateAt = os.clock() + 10
     end
-    local tick = os.startTimer(1)
     local ticks = 0
     local lastUpdateCheck = os.clock()
     draw()
@@ -921,8 +956,7 @@ local function mainLoop()
                 remember(a, b, kind)
                 onReply(a, b)
             end
-        elseif event == "timer" and a == tick then
-            tick = os.startTimer(1)
+        elseif event == "gateway_tick" then
             ticks = ticks + 1
             jobTick()
             checkBatches()
@@ -992,4 +1026,27 @@ local function mainLoop()
     end
 end
 
-parallel.waitForAny(mainLoop, socketLoop, publishLoop)
+local function tickLoop()
+    while true do
+        sleep(1)
+        os.queueEvent("gateway_tick")
+    end
+end
+
+addLine(("start v%s"):format(version))
+local ok, err = pcall(parallel.waitForAny, mainLoop, socketLoop, publishLoop, tickLoop)
+if not ok then
+    pcall(writeLog, "crash: " .. tostring(err))
+    term.setBackgroundColor(colors.black)
+    term.setTextColor(colors.red)
+    term.clear()
+    term.setCursorPos(1, 1)
+    print("Gateway crashed: " .. tostring(err))
+    print("Restarting in 10 seconds, Q to stay here.")
+    local timer = os.startTimer(10)
+    while true do
+        local event, a = os.pullEvent()
+        if event == "timer" and a == timer then os.reboot() end
+        if event == "key" and a == keys.q then return end
+    end
+end

@@ -39,6 +39,7 @@ Every change that devices should pick up needs `config.version` in `config.lua` 
 - 4 spaces indentation, English only in code, no comments unless really necessary, no emojis anywhere.
 - Commit and push directly to `main` after each change; Tobi wants changes uploaded right away.
 - Check every changed file for syntax before pushing (for example with `luac -p` or a Lua 5.x `load`), since there is no other test.
+- A loop that drives itself with `os.startTimer` loses its timer when the same coroutine blocks in `http.get`, `sleep` or `read` (they discard other events). Run periodic work from its own coroutine that queues an event, as `gateway.lua` does with `gateway_tick`.
 - Mekanism peripheral calls run on the server main thread and each one waits for a tick; read many values in parallel (`parallel.waitForAll`), as `reactor.lua` does.
 - Energy from Mekanism is converted with `mekanismEnergyHelper.joulesToFE` when that exists; otherwise values are already FE.
 - In ATM10, Mekanism is rebalanced: the fission reactor heats 50,000 mB sodium and gives 5,000 mB steam per mB of fuel (a quarter of the Mekanism wiki values).
