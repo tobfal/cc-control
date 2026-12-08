@@ -16,7 +16,7 @@ local ME_PROTOCOL = groupProtocol(ME_BASE)
 local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
-local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display" }
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
@@ -1171,6 +1171,31 @@ local function findItem(id)
     end
 end
 
+local function meChest(id)
+    local status = storages[id] and storages[id].status or {}
+    local chest = type(status.chest) == "table" and status.chest or {}
+    local info = {}
+    for _, line in ipairs(wrap(chest.name or chest.note or "no chest", w)) do info[#info + 1] = { line, chest.name and colors.lime or colors.gray } end
+    local choice = choose("Turtle chest", {
+        "Pick chest",
+        ("Fuel to keep: %s"):format(short(chest.keep)),
+        "Fuel item",
+        "Turn off",
+    }, info)
+    if choice == 1 then
+        local value = ask("Chest peripheral", "name like enderstorage:ender_chest_0, empty = automatic")
+        if value then startJob(id, "chest", { value = value }, "chest " .. (value == "" and "auto" or value)) end
+    elseif choice == 2 then
+        local keep = tonumber(ask("Fuel to keep", "items, 0 = none"))
+        if keep then startJob(id, "fuel", { keep = keep }, "fuel keep " .. keep) end
+    elseif choice == 3 then
+        local item = ask("Fuel item", "e.g. coal or minecraft:charcoal")
+        if item and item ~= "" then startJob(id, "fuel", { item = item, keep = chest.keep or 128 }, "fuel " .. item) end
+    elseif choice == 4 then
+        startJob(id, "chest", { value = "off" }, "chest off")
+    end
+end
+
 local function meMenu(id)
     local function info()
         local entry = storages[id]
@@ -1184,6 +1209,14 @@ local function meMenu(id)
             lines[#lines + 1] = { ("In %s Use %s AE/t"):format(short(storage.energyIn), short(storage.energyUse)) }
             lines[#lines + 1] = { ("Items %s Fl %s Ch %s"):format(pct(ratio(storage.itemsUsed, storage.itemsTotal)), pct(ratio(storage.fluidsUsed, storage.fluidsTotal)), pct(ratio(storage.chemUsed, storage.chemTotal))) }
             if storage.cpus then lines[#lines + 1] = { ("CPUs %d busy of %d"):format(storage.cpusBusy or 0, storage.cpus), storage.cpus == 0 and colors.orange or nil } end
+            local chest = type(status.chest) == "table" and status.chest or {}
+            if chest.name then
+                lines[#lines + 1] = { ("Chest %s/%s fuel %s/%s"):format(tostring(chest.used or "?"), tostring(chest.size or "?"), short(chest.fuel), short(chest.keep)), chest.err and colors.orange or nil }
+                lines[#lines + 1] = { "Imported " .. short(chest.imported) .. " items", colors.lightGray }
+                if chest.err then
+                    for _, line in ipairs(wrap(chest.err, w)) do lines[#lines + 1] = { line, colors.orange } end
+                end
+            end
         end
         if outdated(status) then lines[#lines + 1] = { ("v%s (outdated)"):format(tostring(status.version)), colors.orange } end
         return jobLine(id, lines)
@@ -1198,6 +1231,7 @@ local function meMenu(id)
                 local color = low and colors.orange or (item.crafting and colors.yellow or nil)
                 actions[#actions + 1] = { rowText(item.display, amountText(item)), function() itemMenu(id, item.name, item) end, color }
             end
+            actions[#actions + 1] = { "Turtle chest", function() meChest(id) end }
             actions[#actions + 1] = { "Events", function() reactorEvents(id) end }
             actions[#actions + 1] = { "Upload log", function() startJob(id, "log", nil, "log") end }
             actions[#actions + 1] = { "Rename", function() rename(id) end }

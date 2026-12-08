@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.17.2"
+config.version = "1.18.0"
 
 config.defaults = {
     branches = 10,
@@ -95,6 +95,7 @@ config.programs = {
     reactor = { "config.lua", "reactor.lua" },
     reactordisplay = { "config.lua", "reactordisplay.lua" },
     mebridge = { "config.lua", "mebridge.lua" },
+    medisplay = { "config.lua", "medisplay.lua" },
 }
 
 function config.fileList(program)

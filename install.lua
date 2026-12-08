@@ -1,5 +1,5 @@
 local args = { ... }
-local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true, mebridge = true }
+local programs = { remote = true, dashboard = true, reactor = true, reactordisplay = true, mebridge = true, medisplay = true }
 local program = programs[args[1]] and args[1] or "turtle"
 
 if not http then error("HTTP API is disabled", 0) end

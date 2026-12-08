@@ -9,8 +9,9 @@ ComputerCraft (CC:Tweaked) programs for Tobi's All The Mods 10 server (Minecraft
 - `dashboard.lua`: big advanced-monitor control center for the turtles.
 - `reactor.lua`: controller for a Mekanism fission reactor with thermoelectric boiler and industrial turbine (wired modems to the multiblocks, ender modem for rednet). Safety SCRAM rules, auto restart, burn rate, power usage calculation, event log `/reactor.log`, data log `/reactor_data.csv`, log upload to pastebin.
 - `reactordisplay.lua`: advanced-monitor display for one reactor (panels, graphs, events).
-- `mebridge.lua`: backend for an Advanced Peripherals ME Bridge on the AE2 network (own computer, ender modem). Capabilities in the `CAPS` list (storage, watched items with rates, stock keeping via autocrafting); supports both the new and the legacy ME Bridge method names. Event log `/me.log`, watched items and stock rules in the setting `me.items`.
-- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay|mebridge]`. No argument installs the turtle files (`config.files`).
+- `mebridge.lua`: backend for an Advanced Peripherals ME Bridge on the AE2 network (own computer, ender modem). Capabilities in the `CAPS` list (storage, watched items with rates, stock keeping via autocrafting, turtle ender chest import and fuel refill over the wired network, most stored items); supports both the new and the legacy ME Bridge method names. Event log `/me.log`, watched items and stock rules in the setting `me.items`.
+- `medisplay.lua`: advanced-monitor display for one ME bridge (energy, storage, turtle chest, graphs, watched and most stored items).
+- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay|mebridge|medisplay]`. No argument installs the turtle files (`config.files`).
 - `config.lua`: defaults, file lists and `config.version`.
 
 README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change.
@@ -48,4 +49,5 @@ German, short, plain prose. No dashes as sentence separators, no colon in the mi
 ## Current setup in game
 
 - Reactor "Base Fission": 5x5x7, 20 fuel assemblies, sodium cooled, 5x5x7 boiler with 2 superheating elements, 7x7x13 turbine with 18 blades. Max burn rate 20 mB/t gives about 257k FE/t. Computer with wired modems to logic adapter, boiler valve and turbine valve plus an ender modem.
-- Turtles "Primus" and "Secundus" mine in the ATM mining dimension in endless line mode. An endless line ends at the world border (Secundus reached it at X 19727).
+- Turtles "Primus" and "Secundus" mine in the ATM mining dimension in endless line mode. An endless line ends at the world border (Secundus reached it at X 19727). Primus mines all ores at Y 110, Secundus coal, fluorite, sulfur and uranium at Y 55.
+- ME computer "ME Base" (#6) with the ME Bridge on its right side and an ender modem; AE2 network without autocrafting yet (0 crafting CPUs). Advanced Peripherals ships the new bridge API (types `me_bridge`, `storage_bridge`, `multi_drive`; items have `count`; `getMaxItemStorage`). Monitors: reactor display 143x52 and turtle dashboard 164x52 characters at scale 0.5.

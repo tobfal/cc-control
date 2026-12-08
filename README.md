@@ -205,11 +205,30 @@ The program is built from capabilities in the `CAPS` list of `mebridge.lua`. Eac
 
 Watched items and stock rules are saved in the setting `me.items`. The bridge is looked up again every 5 seconds if it is missing, so it can be broken and placed again while the program runs. ATM10 ships the new names (peripheral types `me_bridge`, `storage_bridge`, `multi_drive`; items carry `count` and a `displayName` in brackets; storage size comes from `getMaxItemStorage`). Both the new Advanced Peripherals method names (`getItems`, `getStoredEnergy`, `isCrafting`, ...) and the older ones (`listItems`, `getEnergyStorage`, `isItemCrafting`, ...) work. "Upload log" also writes the bridge's method list, the first item of the item list and the crafting CPUs, so the API in use can be checked.
 
-Computer keys: F find an item, W watch or unwatch, S stock rule (minimum, 0 = off, optional batch size after a space, e.g. `500 64`), C craft now, P upload log, N name, G group, U update. Items can be given as part of the name (a list to pick from appears when there are several) or as the full id like `minecraft:iron_ingot`.
+- **chest** (every 5 s): empties the turtles' ender chest into the ME system and keeps fuel in it, see below.
+- **top** (every 60 s): number of item types, total item count and the 15 most stored items, for the ME display.
+
+### Turtle chest
+
+The ender chest of the turtles' frequency can be anywhere: put a wired modem on it, a wired modem on the ME Bridge, and connect both with networking cable to the ME computer (right-click each modem so it turns red). The ME Bridge has to be on that cable itself, because it can only reach inventories by name that are on the same wired network; a bridge that only touches the computer can not. The program uses the one ender chest it finds on the cable (with several, pick one with T or in the remote).
+
+Every 5 seconds it imports everything in the chest into the ME system, except the fuel item (coal by default): it keeps 128 of that in the chest for the turtles' "Fuel from chest", imports any surplus and exports more from the ME system when it gets low. Imported amounts per item, total imported and fuel sent are counted since the program started. If the bridge can not reach the chest or the ME system does not take everything, the state turns to "TURTLE CHEST PROBLEM" and the reason is logged once.
+
+Computer keys: F find an item, W watch or unwatch, S stock rule (minimum, 0 = off, optional batch size after a space, e.g. `500 64`), C craft now, T turtle chest (peripheral name, empty = automatic, off = off, then the amount of fuel to keep), P upload log, N name, G group, U update. Items can be given as part of the name (a list to pick from appears when there are several) or as the full id like `minecraft:iron_ingot`.
 
 In the remote, the Storage group shows each bridge with state (online, low stock, ME offline, no bridge), item storage, energy and CPUs. Its menu starts with "Find item" (search by name or id, shows the 20 largest matches, `+` marks craftable ones), then all watched and stocked items with amount and minimum (orange when below), then events, upload log, rename, update and reboot. An item opens a menu with watch or stop watching, keep in stock and craft now.
 
-ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type = "status", kind = "me", found, online, state, storage, items, events, ... }` every 5 seconds and right after every command. Commands: `status`, `find` (`value`, answers with `results` and `total`), `watch` and `unwatch` (`name`), `stock` (`name`, `min`, optional `batch`; `min` 0 removes the rule), `craft` (`name`, `count`), `log`, `diag`, `name` (`value`), `update`, `reboot`. `name` may be part of the item name if it matches exactly one item.
+ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type = "status", kind = "me", found, online, state, storage, items, events, ... }` every 5 seconds and right after every command. Commands: `status`, `find` (`value`, answers with `results` and `total`), `watch` and `unwatch` (`name`), `stock` (`name`, `min`, optional `batch`; `min` 0 removes the rule), `craft` (`name`, `count`), `chest` (`value`: peripheral name, empty = automatic, `off`), `fuel` (`item`, `keep`), `log`, `diag`, `name` (`value`), `update`, `reboot`. The status also carries `chest` (name, slots, fuel, imported, top imported items), `top`, `types` and `totalItems`. `name` may be part of the item name if it matches exactly one item.
+
+## ME display
+
+A computer with an advanced monitor (made for 143x52 characters at scale 0.5, the same size as the reactor display) and a wireless or ender modem shows one ME bridge:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 medisplay
+```
+
+The top shows the state, below are panels for energy (stored, input, usage, net, crafting CPUs), storage (item types, item count, item, fluid, chemical and external storage) and the turtle chest (imported items, last import, fuel sent, slots, fuel level, problems). Below are graphs for item storage, stored AE and items per minute coming from the turtles (every 20 seconds, 2 hours, saved to `/medisplay.dat`), the watched items with amount, minimum and change per hour, the items imported from the turtles, the most stored items and the events. With more than one ME bridge tap `< 1/2 >` in the title. Keys on the computer: Q quits, U updates now, G changes the group.
 
 ## Updates
 
