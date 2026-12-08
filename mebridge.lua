@@ -433,16 +433,20 @@ end
 local function probeSides()
     local chest = state.chest
     chest.probed = os.clock()
-    local found, tasks = {}, {}
+    local found, tasks, answers = {}, {}, {}
     for i, dir in ipairs(DIRECTIONS) do
         tasks[i] = function()
-            local moved, why = api({ "importItem" }, { name = fuelItem(), count = 0 }, dir)
-            if moved ~= nil and why == nil then found[#found + 1] = dir end
+            local fn = method({ "importItem" })
+            local result = fn and table.pack(pcall(fn, { name = fuelItem(), count = 0 }, dir)) or { n = 2, false, "no importItem" }
+            local parts = {}
+            for k = 1, result.n do parts[#parts + 1] = tostring(result[k]) end
+            answers[dir] = table.concat(parts, " ")
+            if result[1] and result[2] ~= nil and result[3] == nil then found[#found + 1] = dir end
         end
     end
     parallel.waitForAll(table.unpack(tasks))
     table.sort(found)
-    chest.sides = found
+    chest.sides, chest.answers = found, answers
 end
 
 local function locateChest()
@@ -866,7 +870,12 @@ local function diagText()
             }
         end },
         { "watched and stocked items", function() return serialize(trackedList()) end },
-        { "turtle chest", function() return ("setting %q, fuel %s keep %d, status %s"):format(chestSetting(), fuelItem(), fuelKeep(), serialize(chestStatus())) end },
+        { "turtle chest", function()
+            local lines = { ("setting %q, fuel %s keep %d, status %s"):format(chestSetting(), fuelItem(), fuelKeep(), serialize(chestStatus())) }
+            probeSides()
+            for _, dir in ipairs(DIRECTIONS) do lines[#lines + 1] = ("importItem count 0 %s -> %s"):format(dir, tostring(state.chest.answers[dir])) end
+            return table.concat(lines, "\n")
+        end },
         { "most stored", function() return ("%s types, %s items, top %s"):format(tostring(state.types), tostring(state.totalItems), serialize(state.top)) end },
         { "bridge api", function()
             local lines = {}
