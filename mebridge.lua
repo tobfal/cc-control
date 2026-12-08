@@ -430,18 +430,40 @@ local function fuelKeep()
     return tonumber(settings.get(PREFIX .. "fuelKeep")) or 128
 end
 
+local moveStyle = "target first"
+
+local function moveItems(name, target, filter)
+    local fn = method({ name })
+    if not fn then return nil, "no method " .. name end
+    for attempt = 1, 2 do
+        local result
+        if moveStyle == "target first" then
+            result = table.pack(pcall(fn, IS_DIRECTION[target] and ("@" .. target) or target, filter))
+        else
+            local old = {}
+            for key, value in pairs(filter) do old[key] = value end
+            if old.fromSlot then old.fromSlot = old.fromSlot - 1 end
+            result = table.pack(pcall(fn, old, target))
+        end
+        if not result[1] and attempt == 1 and tostring(result[2]):find("bad argument #1", 1, true) then
+            moveStyle = moveStyle == "target first" and "filter first" or "target first"
+        else
+            if not result[1] then return nil, tostring(result[2]) end
+            if result[2] == nil and result[3] ~= nil then return nil, tostring(result[3]) end
+            return result[2], result[3]
+        end
+    end
+end
+
 local function probeSides()
     local chest = state.chest
     chest.probed = os.clock()
     local found, tasks, answers = {}, {}, {}
     for i, dir in ipairs(DIRECTIONS) do
         tasks[i] = function()
-            local fn = method({ "importItem" })
-            local result = fn and table.pack(pcall(fn, { name = fuelItem(), count = 0 }, dir)) or { n = 2, false, "no importItem" }
-            local parts = {}
-            for k = 1, result.n do parts[#parts + 1] = tostring(result[k]) end
-            answers[dir] = table.concat(parts, " ")
-            if result[1] and result[2] ~= nil and result[3] == nil then found[#found + 1] = dir end
+            local value, why = moveItems("importItem", dir, { name = fuelItem(), count = 0 })
+            answers[dir] = tostring(value) .. " " .. tostring(why)
+            if value ~= nil and why == nil then found[#found + 1] = dir end
         end
     end
     parallel.waitForAll(table.unpack(tasks))
@@ -488,7 +510,7 @@ local function exportFuel(target, fuel, count)
     for _ = 1, 8 do
         if total >= count then break end
         local value
-        value, why = api({ "exportItem" }, { name = fuel, count = count - total }, target)
+        value, why = moveItems("exportItem", target, { name = fuel, count = count - total })
         if moved(value) == 0 then break end
         total = total + moved(value)
     end
@@ -521,7 +543,7 @@ local function importNamed(chest, target, fuel, keep)
     local tasks = {}
     for i, job in ipairs(jobs) do
         tasks[i] = function()
-            local value, why = api({ "importItem" }, { name = job.name, fromSlot = job.slot - 1, count = job.count }, target)
+            local value, why = moveItems("importItem", target, { name = job.name, fromSlot = job.slot, count = job.count })
             job.moved, job.err = moved(value), why
         end
     end
@@ -557,12 +579,12 @@ local function importSide(chest, target, fuel, keep)
         local fuelIn, why = 0, nil
         if keep > 0 then
             local value
-            value, why = api({ "importItem" }, { name = fuel, count = EVERYTHING }, target)
+            value, why = moveItems("importItem", target, { name = fuel, count = EVERYTHING })
             fuelIn = moved(value)
             if why == "INVENTORY_NOT_FOUND" then return 0, reason(why, "side") end
         end
         local value
-        value, why = api({ "importItem" }, { count = EVERYTHING }, target)
+        value, why = moveItems("importItem", target, { count = EVERYTHING })
         if why == "INVENTORY_NOT_FOUND" then return 0, reason(why, "side") end
         total = moved(value)
         local before = chest.fuel or 0
@@ -581,9 +603,9 @@ local function importSide(chest, target, fuel, keep)
         end
     else
         local tasks, results = {}, {}
-        for slot = reserved, CHEST_SLOTS - 1 do
+        for slot = reserved + 1, CHEST_SLOTS do
             tasks[#tasks + 1] = function()
-                local value, why = api({ "importItem" }, { fromSlot = slot, count = 64 }, target)
+                local value, why = moveItems("importItem", target, { fromSlot = slot, count = 64 })
                 results[#results + 1] = { moved = moved(value), err = why }
             end
         end
@@ -874,6 +896,7 @@ local function diagText()
             local lines = { ("setting %q, fuel %s keep %d, status %s"):format(chestSetting(), fuelItem(), fuelKeep(), serialize(chestStatus())) }
             probeSides()
             for _, dir in ipairs(DIRECTIONS) do lines[#lines + 1] = ("importItem count 0 %s -> %s"):format(dir, tostring(state.chest.answers[dir])) end
+            lines[#lines + 1] = "move style " .. moveStyle
             return table.concat(lines, "\n")
         end },
         { "most stored", function() return ("%s types, %s items, top %s"):format(tostring(state.types), tostring(state.totalItems), serialize(state.top)) end },
