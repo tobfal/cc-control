@@ -512,15 +512,7 @@ local function serialize(value)
     return tostring(value)
 end
 
-local function uploadLogs()
-    if not http then return false, "http is disabled" end
-    local out = fs.open("/upload.log", "w")
-    if not out then return false, "cannot write /upload.log" end
-    out.writeLine("===== mebridge " .. tostring(os.getComputerLabel() or os.getComputerID()) .. " v" .. version .. " =====")
-    out.writeLine("state " .. select(1, stateOf()))
-    out.writeLine("storage: " .. serialize(state.storage))
-    out.writeLine("items: " .. serialize(trackedList()))
-    out.writeLine("===== bridge api =====")
+local function writeApi(out)
     if bridgeName then
         out.writeLine("peripheral " .. bridgeName .. " types " .. serialize({ peripheral.getType(bridgeName) }))
         local methods = peripheral.getMethods(bridgeName) or {}
@@ -540,6 +532,38 @@ local function uploadLogs()
     else
         out.writeLine("no ME bridge connected")
     end
+end
+
+local function diagText()
+    local ok, config = pcall(dofile, "/config.lua")
+    if not ok or type(config) ~= "table" or type(config.diagText) ~= "function" then return nil end
+    return config.diagText("mebridge", {
+        { "state", function()
+            return {
+                ("state %s, bridge %s, online %s, last error %s"):format(select(1, stateOf()), tostring(bridgeName), tostring(state.online), tostring(lastError)),
+                "storage " .. serialize(state.storage),
+            }
+        end },
+        { "watched and stocked items", function() return serialize(trackedList()) end },
+        { "bridge api", function()
+            local lines = {}
+            writeApi({ writeLine = function(text) lines[#lines + 1] = text end })
+            return lines
+        end },
+        { LOG_FILE .. " (end)", config.fileTail(LOG_FILE, 6000) },
+    })
+end
+
+local function uploadLogs()
+    if not http then return false, "http is disabled" end
+    local out = fs.open("/upload.log", "w")
+    if not out then return false, "cannot write /upload.log" end
+    out.writeLine("===== mebridge " .. tostring(os.getComputerLabel() or os.getComputerID()) .. " v" .. version .. " =====")
+    out.writeLine("state " .. select(1, stateOf()))
+    out.writeLine("storage: " .. serialize(state.storage))
+    out.writeLine("items: " .. serialize(trackedList()))
+    out.writeLine("===== bridge api =====")
+    writeApi(out)
     for _, path in ipairs({ LOG_FILE .. ".old", LOG_FILE }) do
         local content = readFile(path)
         if content then
@@ -568,7 +592,7 @@ end
 
 local KNOWN = {
     status = true, find = true, watch = true, unwatch = true, stock = true, craft = true,
-    name = true, update = true, reboot = true, log = true,
+    name = true, update = true, reboot = true, log = true, diag = true,
 }
 local handled = {}
 
@@ -611,6 +635,9 @@ local function handle(id, message)
     elseif command == "log" then
         local ok, code = uploadLogs()
         respond(id, command, ok, ok and ("log uploaded, pastebin code " .. code) or code)
+    elseif command == "diag" then
+        local text = diagText()
+        respond(id, command, text ~= nil, text and "diagnostics" or "config.lua outdated", { text = text })
     elseif command == "name" then
         local name = tostring(message.value or "")
         if name == "" then return respond(id, command, false, "name expected") end

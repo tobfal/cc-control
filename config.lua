@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.16.0"
+config.version = "1.17.0"
 
 config.defaults = {
     branches = 10,
@@ -189,6 +189,122 @@ function config.selfUpdate(program, force)
     local changed, info = config.update(program, force)
     if not changed then return nil, info end
     return #changed > 0, info
+end
+
+function config.serialize(value)
+    local ok, text = pcall(textutils.serialize, value, { compact = true })
+    if ok then return text end
+    return tostring(value)
+end
+
+function config.fileTail(path, limit)
+    if not fs.exists(path) then return nil end
+    local file = fs.open(path, "r")
+    if not file then return nil end
+    local content = file.readAll() or ""
+    file.close()
+    if limit and #content > limit then
+        content = content:sub(#content - limit + 1)
+        content = content:sub((content:find("\n") or 0) + 1)
+    end
+    return content
+end
+
+local function describePeripheral(name)
+    local types = { peripheral.getType(name) }
+    local text = name .. " = " .. table.concat(types, ",")
+    local function has(kind)
+        for _, value in ipairs(types) do
+            if value == kind then return true end
+        end
+        return false
+    end
+    local ok, result = pcall(function()
+        if has("monitor") then
+            local w, h = peripheral.call(name, "getSize")
+            local scale = peripheral.call(name, "getTextScale")
+            local color = peripheral.call(name, "isColor")
+            return (" (%dx%d chars at scale %s, %s)"):format(w, h, tostring(scale), color and "advanced" or "basic")
+        elseif has("modem") then
+            if peripheral.call(name, "isWireless") then return " (wireless or ender)" end
+            local remote = peripheral.call(name, "getNamesRemote") or {}
+            local parts = {}
+            for _, other in ipairs(remote) do parts[#parts + 1] = other .. "=" .. table.concat({ peripheral.call(name, "getTypeRemote", other) }, ",") end
+            table.sort(parts)
+            return " (wired: " .. table.concat(parts, " ") .. ")"
+        elseif has("inventory") then
+            return (" (%d slots)"):format(peripheral.call(name, "size") or 0)
+        end
+        return ""
+    end)
+    return text .. (ok and result or (" (" .. tostring(result) .. ")"))
+end
+
+function config.diagText(program, sections)
+    local out = {}
+    local function add(line) out[#out + 1] = tostring(line) end
+    local kind = turtle and "turtle" or (pocket and "pocket computer" or "computer")
+    add(("===== %s %s #%d v%s ====="):format(program, tostring(os.getComputerLabel() or "-"), os.getComputerID(), tostring(config.version)))
+    add(("%s, %s, %s, uptime %ds, day %d %s, real %s UTC"):format(kind, term.isColor() and "advanced" or "basic", tostring(_HOST),
+        math.floor(os.clock()), os.day(), textutils.formatTime(os.time(), true), os.date("!%Y-%m-%d %H:%M:%S", math.floor(os.epoch("utc") / 1000))))
+    add(("group %q, http %s, free disk %s bytes"):format(tostring(settings.get("strip.group") or ""), http and "on" or "off", tostring(fs.getFreeSpace("/"))))
+    if turtle then
+        local sides = {}
+        for _, side in ipairs({ "left", "right" }) do
+            local getter = side == "left" and turtle.getEquippedLeft or turtle.getEquippedRight
+            if getter then
+                local ok, item = pcall(getter)
+                sides[#sides + 1] = side .. "=" .. ((ok and type(item) == "table") and tostring(item.name) or "-")
+            end
+        end
+        if #sides > 0 then add("equipped " .. table.concat(sides, " ")) end
+    end
+    add("--- peripherals ---")
+    local names = peripheral.getNames()
+    table.sort(names)
+    if #names == 0 then add("none") end
+    for _, name in ipairs(names) do add(describePeripheral(name)) end
+    local files = {}
+    for _, name in ipairs(fs.list("/")) do
+        if not fs.isDir(name) then files[#files + 1] = ("%s %d"):format(name, fs.getSize(name)) end
+    end
+    table.sort(files)
+    add("files: " .. table.concat(files, ", "))
+    for _, section in ipairs(sections or {}) do
+        add("--- " .. tostring(section[1]) .. " ---")
+        local body = section[2]
+        if type(body) == "function" then
+            local ok, value = pcall(body)
+            body = ok and value or ("failed: " .. tostring(value))
+        end
+        if type(body) == "table" then body = table.concat(body, "\n") end
+        add(body == nil and "-" or (tostring(body):gsub("\n$", "")))
+    end
+    return table.concat(out, "\n")
+end
+
+function config.pasteText(text, name)
+    if not http then return false, "http is disabled" end
+    local path = "/" .. (name or "paste") .. ".tmp"
+    local file = fs.open(path, "w")
+    if not file then return false, "cannot write " .. path end
+    file.write(text)
+    file.close()
+    local printed = {}
+    local function capture(...)
+        local values = table.pack(...)
+        for i = 1, values.n do printed[#printed + 1] = tostring(values[i]) end
+    end
+    local env = {
+        print = capture, write = capture, printError = capture,
+        shell = { resolve = function(value) return value end, getRunningProgram = function() return "pastebin" end },
+    }
+    os.run(env, "/rom/programs/http/pastebin.lua", "put", path)
+    fs.delete(path)
+    local output = table.concat(printed, " ")
+    local code = output:match("pastebin%.com/(%w+)")
+    if not code then return false, "upload failed: " .. output end
+    return true, code
 end
 
 config.commonOres = {

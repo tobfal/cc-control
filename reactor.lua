@@ -643,6 +643,48 @@ function settingsList()
     return list
 end
 
+local function diagText()
+    local ok, config = pcall(dofile, "/config.lua")
+    if not ok or type(config) ~= "table" or type(config.diagText) ~= "function" then return nil end
+    return config.diagText("reactor", {
+        { "control", function()
+            local state = data and select(1, stateOf()) or "?"
+            return {
+                ("mode %s, state %s, detail %s"):format(mode, state, tostring(data and detailOf())),
+                "trip " .. config.serialize(trip),
+                "trips in window " .. #tripTimes .. ", seen " .. config.serialize(seen) .. ", missing since " .. config.serialize(missingSince),
+                ("devices reactor=%s boiler=%s turbine=%s, modem %s"):format(tostring(devices.reactor ~= nil), tostring(devices.boiler ~= nil), tostring(devices.turbine ~= nil), tostring(modemSide)),
+                "last error " .. tostring(lastError),
+            }
+        end },
+        { "settings", function()
+            local lines = {}
+            for _, entry in ipairs(settingsList()) do lines[#lines + 1] = entry.label .. ": " .. entry.value end
+            return lines
+        end },
+        { "current values", function()
+            if not data then return "no data yet" end
+            local lines = {}
+            for _, group in ipairs({ "reactor", "boiler", "turbine" }) do
+                local keys = {}
+                for key in pairs(data[group]) do keys[#keys + 1] = key end
+                table.sort(keys)
+                local parts = {}
+                for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. csvValue(data[group][key]) end
+                lines[#lines + 1] = group .. ": " .. table.concat(parts, " ")
+            end
+            lines[#lines + 1] = "read time " .. tostring(data.sampleMs) .. " ms"
+            return lines
+        end },
+        { LOG_FILE .. " (end)", config.fileTail(LOG_FILE, 8000) },
+        { DATA_FILE .. " (end, every " .. DATA_SECONDS .. "s)", function()
+            local header = readFile(DATA_FILE)
+            header = header and header:match("^[^\n]+") or ""
+            return header .. "\n" .. (config.fileTail(DATA_FILE, 6000) or "")
+        end },
+    })
+end
+
 local function applySetting(key, value)
     local entry = LIMIT_BY_KEY[key]
     if not entry then return false, "unknown setting " .. tostring(key) end
@@ -733,7 +775,7 @@ end
 
 local KNOWN = {
     status = true, start = true, stop = true, scram = true, burn = true, set = true,
-    config = true, name = true, update = true, reboot = true, log = true,
+    config = true, name = true, update = true, reboot = true, log = true, diag = true,
 }
 local handled = {}
 
@@ -774,6 +816,9 @@ local function handle(id, message)
     elseif command == "log" then
         local ok, code = uploadLogs()
         respond(id, command, ok, ok and ("log uploaded, pastebin code " .. code) or code)
+    elseif command == "diag" then
+        local text = diagText()
+        respond(id, command, text ~= nil, text and "diagnostics" or "config.lua outdated", { text = text })
     elseif command == "name" then
         local name = tostring(message.value or "")
         if name == "" then return respond(id, command, false, "name expected") end

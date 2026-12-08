@@ -59,4 +59,33 @@ function log.upload()
     return true, code
 end
 
+function log.diag(status)
+    local config = dofile("/config.lua")
+    if type(config.diagText) ~= "function" then return nil end
+    return config.diagText("turtle", {
+        { "status", function() return config.serialize(status) end },
+        { "settings", function()
+            local values, keys, lines = config.values(), {}, {}
+            for key in pairs(values) do keys[#keys + 1] = key end
+            table.sort(keys)
+            for _, key in ipairs(keys) do lines[#lines + 1] = key .. " = " .. config.serialize(values[key]) end
+            return lines
+        end },
+        { "inventory", function()
+            local lines = { "selected slot " .. turtle.getSelectedSlot() }
+            for slot = 1, 16 do
+                local item = turtle.getItemDetail(slot)
+                if item then lines[#lines + 1] = ("%2d %s x%d"):format(slot, item.name, item.count) end
+            end
+            return lines
+        end },
+        { "saved run", function()
+            local nav = dofile("/nav.lua")
+            return config.serialize(nav.saved())
+        end },
+        { "ores seen in scans", function() return config.serialize(config.loadSeenOres()) end },
+        { "miner.log (end)", config.fileTail(PATH, 8000) },
+    })
+end
+
 return log

@@ -20,8 +20,8 @@ local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reacto
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
-local ALWAYS_WAIT = { log = true, ores = true, config = true }
-local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20 }
+local ALWAYS_WAIT = { log = true, ores = true, config = true, diag = true }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30 }
 
 local PHASE_COLORS = {
     mining = colors.lime, idle = colors.lightGray, paused = colors.yellow, waiting = colors.orange,
@@ -832,6 +832,7 @@ local function sortedIds()
 end
 
 local messageView
+local collectDiag
 
 local function allMenu()
     local turtleIds = sortedIds()
@@ -866,6 +867,7 @@ local function allMenu()
         { "Continue all paused", colors.lime },
         { ("Upload all logs (%d)"):format(#logIds) },
         { ("Reboot all displays (%d)"):format(displayCount) },
+        { ("Upload diagnostics (%d)"):format(#everything), colors.lightBlue },
         { "Messages" },
     }
     local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors"):format(#turtleIds, reactorCount), ("%d ME bridges %d displays"):format(storageCount, displayCount) }
@@ -888,6 +890,8 @@ local function allMenu()
     elseif choice == 6 then
         for id in pairs(displays) do startJob(id, "reboot") end
     elseif choice == 7 then
+        collectDiag()
+    elseif choice == 8 then
         messageView()
     end
 end
@@ -1206,6 +1210,96 @@ local function meMenu(id)
         if not choice then return end
         if actions[choice] then actions[choice][2]() end
     end
+end
+
+local function deviceInfo(id)
+    if reactors[id] then return "reactor", reactors[id], reactorState(reactors[id]) end
+    if storages[id] then return "mebridge", storages[id], meState(storages[id]) end
+    if displays[id] then return "display", displays[id], displayState(displays[id]) end
+    return "turtle", turtles[id], stateOf(turtles[id])
+end
+
+local function finished(job)
+    return job.state == "done" or job.state == "failed"
+end
+
+function collectDiag()
+    if not (config and type(config.diagText) == "function" and type(config.pasteText) == "function") then return notify("Update the remote first (U).") end
+    local ids = {}
+    for _, group in ipairs({ reactors, storages, turtles, displays }) do
+        local list = {}
+        for id in pairs(group) do list[#list + 1] = id end
+        table.sort(list, function(x, y) return nameOf(x) < nameOf(y) end)
+        for _, id in ipairs(list) do ids[#ids + 1] = id end
+    end
+    if #ids == 0 then return notify("Nothing found yet.") end
+    local pending = {}
+    for _, id in ipairs(ids) do
+        pending[id] = startJob(id, "diag", nil, "diagnostics")
+        pending[id].silent = true
+    end
+    local started = os.clock()
+    while true do
+        local answered = 0
+        for _, id in ipairs(ids) do
+            if finished(pending[id]) then answered = answered + 1 end
+        end
+        if answered == #ids then break end
+        clear()
+        header("Diagnostics")
+        writeAt(1, 3, ("%d of %d answered, %ds"):format(answered, #ids, math.floor(os.clock() - started)))
+        writeAt(1, 4, "Mining turtles answer at", colors.lightGray)
+        writeAt(1, 5, "their next check-in.", colors.lightGray)
+        local y = 7
+        for _, id in ipairs(ids) do
+            if not finished(pending[id]) and y < h then
+                writeAt(1, y, "waiting for " .. nameOf(id), colors.yellow)
+                y = y + 1
+            end
+        end
+        writeAt(1, h, "Bksp: upload what is there", colors.lightGray)
+        ensureTimer()
+        local event, a, b, c = os.pullEvent()
+        if event == "key" and a == keys.backspace then break end
+        handleEvent(event, a, b, c)
+    end
+    clear()
+    header("Diagnostics")
+    writeAt(1, 3, "Uploading to pastebin...")
+    local parts = {}
+    parts[1] = config.diagText("remote", {
+        { "devices", function()
+            local lines = {}
+            for _, id in ipairs(ids) do
+                local kind, entry, state = deviceInfo(id)
+                local job = pending[id]
+                lines[#lines + 1] = ("%s #%d %s v%s: %s, last status %ds ago, diagnostics %s"):format(kind, id, nameOf(id), tostring(entry.status.version),
+                    tostring(state), math.floor(os.clock() - entry.seen), finished(job) and (job.state .. " " .. tostring(job.result)) or "no answer yet")
+            end
+            return lines
+        end },
+        { "remote messages (newest first)", function()
+            local lines = {}
+            for _, message in ipairs(messages) do lines[#lines + 1] = message.time .. " " .. (message.ok and "" or "FAILED ") .. message.text end
+            return lines
+        end },
+    })
+    for _, id in ipairs(ids) do
+        local job = pending[id]
+        local data = job.data
+        if job.state == "done" and type(data) == "table" and type(data.text) == "string" then
+            parts[#parts + 1] = data.text
+        else
+            local kind, entry = deviceInfo(id)
+            parts[#parts + 1] = ("===== %s %s #%d: no diagnostics (%s) =====\nlast status %s"):format(kind, nameOf(id), id,
+                tostring(job.result or job.state), config.serialize(entry.status))
+        end
+    end
+    local ok, code = config.pasteText(table.concat(parts, "\n\n"), "diag")
+    local text = ok and ("Diagnostics uploaded, pastebin code " .. code) or ("Diagnostics failed: " .. tostring(code))
+    table.insert(messages, 1, { ok = ok, text = text, time = os.date("%H:%M") })
+    while #messages > 40 do table.remove(messages) end
+    notify(text)
 end
 
 local function openDevice(id)

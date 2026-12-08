@@ -5,7 +5,7 @@ local comms = {}
 
 local PROTOCOL = config.protocolName()
 local MODEM_SLOT = config.get("modemSlot")
-local KNOWN = { config = true, ores = true, log = true, status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
+local KNOWN = { config = true, ores = true, log = true, diag = true, status = true, pause = true, resume = true, home = true, unload = true, stop = true, update = true, refuel = true }
 
 local side
 local seen = {}
@@ -89,6 +89,10 @@ function comms.checkIn(getStatus)
                 local ok, code = dofile("/log.lua").upload()
                 rednet.send(id, { type = "result", id = os.getComputerID(), command = "log", ok = ok,
                     message = ok and ("log uploaded, pastebin code " .. code) or code }, PROTOCOL)
+            elseif command == "diag" then
+                local ok, text = pcall(dofile("/log.lua").diag, getStatus(paused and "paused" or nil))
+                rednet.send(id, { type = "result", id = os.getComputerID(), command = "diag", ok = ok and text ~= nil,
+                    message = ok and (text and "diagnostics" or "config.lua outdated") or tostring(text), text = ok and text or nil }, PROTOCOL)
             elseif command == "pause" then
                 paused = true
                 rednet.broadcast(getStatus("paused"), PROTOCOL)

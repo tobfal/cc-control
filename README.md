@@ -101,6 +101,7 @@ All messages use the rednet protocol `stripminer`. Commands are `{ type = "comma
 | `ores` | yes | yes | answers with the ores seen in scans and the current targets |
 | `config` | yes | yes | answers with all current settings |
 | `log` | yes | yes | uploads miner.log, miner.log.old and diag.log to pastebin and answers with the code |
+| `diag` | yes | yes | answers with a diagnostics text in `text` (see "Collected diagnostics") |
 | `reboot`, `discard` | yes | | |
 | `move` | yes | | `dir` (up, down, forward, back, left, right), `count` |
 | `setpos` | yes | | `x`, `y`, `z`, `facing` |
@@ -170,11 +171,11 @@ Events go to `/reactor.log`, and every 10 seconds a line with all values (mode, 
 
 ### Remote
 
-Reactors show up at the top of the remote's list, displays (turtle dashboard and reactor display) at the bottom with their version, and they can be updated, rebooted and renamed from there. Displays use the rednet protocol `display` (or `display:<group>`) and send their status every minute.
+Reactors show up at the top of the remote's list, displays (turtle dashboard and reactor display) at the bottom with their version, and they can be updated, rebooted and renamed from there. Displays use the rednet protocol `display` (or `display:<group>`) and send their status every minute. They know `status`, `update`, `reboot`, `name` and `diag`.
 
 Reactors in the list show state, temperature, burn rate, turbine energy and production. The reactor menu has start, SCRAM / stop, burn rate, auto restart, safety limits, events, rename, update and reboot.
 
-Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every half second and right after every command. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`.
+Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every half second and right after every command. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`, `log`, `diag`.
 
 Energy values are shown in FE. If they are 2.5 times off compared to the turbine GUI, the conversion in `toFE` in `reactor.lua` needs adjusting.
 
@@ -208,7 +209,7 @@ Computer keys: F find an item, W watch or unwatch, S stock rule (minimum, 0 = of
 
 In the remote, the Storage group shows each bridge with state (online, low stock, ME offline, no bridge), item storage, energy and CPUs. Its menu starts with "Find item" (search by name or id, shows the 20 largest matches, `+` marks craftable ones), then all watched and stocked items with amount and minimum (orange when below), then events, upload log, rename, update and reboot. An item opens a menu with watch or stop watching, keep in stock and craft now.
 
-ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type = "status", kind = "me", found, online, state, storage, items, events, ... }` every 5 seconds and right after every command. Commands: `status`, `find` (`value`, answers with `results` and `total`), `watch` and `unwatch` (`name`), `stock` (`name`, `min`, optional `batch`; `min` 0 removes the rule), `craft` (`name`, `count`), `log`, `name` (`value`), `update`, `reboot`. `name` may be part of the item name if it matches exactly one item.
+ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type = "status", kind = "me", found, online, state, storage, items, events, ... }` every 5 seconds and right after every command. Commands: `status`, `find` (`value`, answers with `results` and `total`), `watch` and `unwatch` (`name`), `stock` (`name`, `min`, optional `batch`; `min` 0 removes the rule), `craft` (`name`, `count`), `log`, `diag`, `name` (`value`), `update`, `reboot`. `name` may be part of the item name if it matches exactly one item.
 
 ## Updates
 
@@ -219,5 +220,18 @@ Every device checks for updates on its own: turtles, remote and reactor on every
 Code shared by all devices lives in `config.lua` (`config.update`, `config.selfUpdate`, `config.programs` with the files of each program). `update.lua` is the turtle front end for it, `install.lua` uses it as well.
 
 ## Logs and diagnostics
+
+### Collected diagnostics
+
+"Upload diagnostics" in the remote's "All devices" menu asks every device the remote knows for a diagnostics text (`diag` command), waits until all have answered (mining turtles answer at their next check-in, Backspace uploads what is there) and puts everything into one pastebin. The code is shown and kept under M.
+
+Every device writes a common part from `config.diagText` in `config.lua`: computer kind (turtle, pocket, computer, advanced or basic), CC version, uptime, Minecraft day and time, real time, group, free disk space, equipped tools on turtles, every peripheral with its types (monitors with size in characters, text scale and advanced or basic, wired modems with every peripheral behind them, inventories with their size) and the files on the computer. Then each program adds its own part:
+
+- Turtles: full status, all settings, inventory, saved run, ores seen in scans and the end of `/miner.log`.
+- Reactor: mode, state, trip, missing devices, safety settings, all current values, the end of `/reactor.log` and of `/reactor_data.csv`.
+- ME bridge: state, storage, watched and stocked items, the bridge's methods, the first item of the list, crafting CPUs and the end of `/me.log`.
+- Displays: monitor size and scale and every device they show with its last contact.
+
+The remote adds a list of all devices with state, version and last contact, and its last messages. Devices on an old version answer that they do not know `diag`; for them the last status message is included instead.
 
 `/miner.log` records starts, scans, calibration, unloads, resumes and errors. "Diagnostics" in the menu runs `diag.lua`, which lists the equipment, inventory, the geo scanner's methods, cost and fuel, and the result format of `scan`/`scanBlocks` and `chunkAnalyze`, and writes it all to `/diag.log`. In singleplayer both files are in `.minecraft/saves/<world>/computercraft/computer/<id>/` (the turtle shows its id with `id`), on a server in the same folder inside the world directory.

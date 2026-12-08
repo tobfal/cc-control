@@ -43,7 +43,7 @@ Every change that devices should pick up needs `config.version` in `config.lua` 
 
 ## Talking to Tobi
 
-German, short, plain prose. No dashes as sentence separators, no colon in the middle of a sentence to introduce explanations, no unnecessary bullet lists. Logs come as pastebin codes; `pastebin.com/raw/<code>` may be blocked for automated fetches, so open it in a browser if a direct fetch fails.
+German, short, plain prose. No dashes as sentence separators, no colon in the middle of a sentence to introduce explanations, no unnecessary bullet lists. Logs come as pastebin codes. For an overview of the whole setup ask for "Remote > A > Upload diagnostics", which collects the `diag` text of every device (peripherals, monitor sizes, settings, inventories, log ends) into one paste; `pastebin.com/raw/<code>` may be blocked for automated fetches, so open it in a browser if a direct fetch fails.
 
 ## Current setup in game
 

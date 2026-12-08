@@ -311,6 +311,13 @@ function handlers.log(id)
     reply(id, "log", ok, ok and ("log uploaded, pastebin code " .. code) or code)
 end
 
+function handlers.diag(id)
+    local ok, text = pcall(dofile("/log.lua").diag, status())
+    if not ok then return reply(id, "diag", false, tostring(text)) end
+    if not text then return reply(id, "diag", false, "config.lua outdated") end
+    reply(id, "diag", true, "diagnostics", { text = text })
+end
+
 function handlers.reboot(id)
     reply(id, "reboot", true, "rebooting")
     sleep(1)

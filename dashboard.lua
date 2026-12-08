@@ -748,7 +748,7 @@ end
 
 local DISPLAY_BASE = "display"
 local DISPLAY_SECONDS = 60
-local DISPLAY_COMMANDS = { status = true, update = true, reboot = true, name = true }
+local DISPLAY_COMMANDS = { status = true, update = true, reboot = true, name = true, diag = true }
 local displayHandled = {}
 
 local function displayProtocol()
@@ -762,8 +762,30 @@ local function displayStatus()
         label = os.getComputerLabel(), version = version }
 end
 
-local function displayReply(id, command, ok, message)
-    rednet.send(id, { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }, displayProtocol())
+local function displayReply(id, command, ok, message, extra)
+    local reply = { type = "result", id = os.getComputerID(), command = command, ok = ok, message = message }
+    for k, v in pairs(extra or {}) do reply[k] = v end
+    rednet.send(id, reply, displayProtocol())
+end
+
+local function diagText()
+    local ok, config = pcall(dofile, "/config.lua")
+    if not ok or type(config) ~= "table" or type(config.diagText) ~= "function" then return nil end
+    return config.diagText("dashboard", {
+        { "display", function()
+            local w, h = monitor.getSize()
+            return ("monitor %s, %dx%d chars at scale %s, window %dx%d"):format(peripheral.getName(monitor), w, h, tostring(monitor.getTextScale()), mw, mh)
+        end },
+        { "devices seen", function()
+            local lines = {}
+            for id, entry in pairs(turtles) do
+                local status = entry.status or {}
+                lines[#lines + 1] = ("#%d %s v%s %s, last seen %ds ago"):format(id, tostring(status.label), tostring(status.version), tostring(status.phase), math.floor(now() - (entry.seen or 0)))
+            end
+            table.sort(lines)
+            return lines
+        end },
+    })
 end
 
 local function handleDisplay(id, message)
@@ -793,6 +815,9 @@ local function handleDisplay(id, message)
         end
         if updated == nil then return displayReply(id, command, false, "update failed: " .. tostring(info)) end
         displayReply(id, command, true, "v" .. version .. " is up to date")
+    elseif command == "diag" then
+        local text = diagText()
+        displayReply(id, command, text ~= nil, text and "diagnostics" or "config.lua outdated", { text = text })
     elseif command == "reboot" then
         saveData()
         displayReply(id, command, true, "rebooting")
