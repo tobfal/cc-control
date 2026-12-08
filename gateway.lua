@@ -110,6 +110,23 @@ local function server()
     return (value:gsub("/+$", ""))
 end
 
+local function token()
+    local value = settings.get(PREFIX .. "token")
+    if type(value) == "string" and value ~= "" then return value end
+    return nil
+end
+
+local function dailyLimit()
+    if server() == SERVER then return DAILY_LIMIT end
+    return nil
+end
+
+local function authHeaders(headers)
+    headers = headers or {}
+    if token() then headers["Authorization"] = "Bearer " .. token() end
+    return headers
+end
+
 local function alertsOn()
     return settings.get(PREFIX .. "alerts") ~= false
 end
@@ -174,10 +191,10 @@ local function draw()
     term.write(("Web gateway v%s"):format(version))
     term.setCursorPos(1, 2)
     term.setTextColor(colors.white)
-    term.write("Topic " .. topic())
+    term.write(("%s/%s%s"):format((server():gsub("^https?://", "")), topic(), token() and " (token)" or ""))
     term.setCursorPos(1, 3)
     term.setTextColor(connection == "connected" and colors.lime or colors.orange)
-    term.write(("%s, sent today %d/%d, alerts %s"):format(connection, sentToday(), DAILY_LIMIT, alertsOn() and "on" or "off"))
+    term.write(("%s, sent today %d%s, alerts %s"):format(connection, sentToday(), dailyLimit() and ("/" .. dailyLimit()) or "", alertsOn() and "on" or "off"))
     term.setTextColor(colors.lightGray)
     local y = h - 1
     for i = 1, #logLines do
@@ -188,7 +205,7 @@ local function draw()
     end
     term.setCursorPos(1, h)
     term.setTextColor(colors.gray)
-    term.write(("T topic A alerts U update Q quit"):sub(1, w))
+    term.write(("S server T topic A alerts U update Q quit"):sub(1, w))
 end
 
 local function addLine(text)
@@ -200,8 +217,8 @@ end
 local function publish(body, title, priority, extra)
     extra = extra or {}
     local urgent = (priority or 3) >= 5 or extra.answer
-    local limit = DAILY_LIMIT - (urgent and 5 or RESERVE)
-    if sentToday() + #outbox >= limit then
+    local limit = dailyLimit() and dailyLimit() - (urgent and 5 or RESERVE)
+    if limit and sentToday() + #outbox >= limit then
         addLine("not sent, ntfy daily limit: " .. tostring(title))
         return false
     end
@@ -235,7 +252,7 @@ local function publishLoop()
         else
             local item = table.remove(outbox, 1)
             sending = true
-            local headers = { ["Tags"] = "gateway", ["Title"] = tostring(item.title or "gateway") }
+            local headers = authHeaders({ ["Tags"] = "gateway", ["Title"] = tostring(item.title or "gateway") })
             if item.priority then headers["Priority"] = tostring(item.priority) end
             if item.filename then
                 headers["Filename"] = item.filename
@@ -527,7 +544,7 @@ local function ownDiag()
     if not config or type(config.diagText) ~= "function" then return "===== gateway: config.lua outdated =====" end
     return config.diagText("gateway", {
         { "gateway", function()
-            return ("server %s, topic set (%d chars), %s, sent today %d, alerts %s, outbox %d"):format(server(), #topic(), connection, sentToday(),
+            return ("server %s, topic set (%d chars), token %s, %s, sent today %d, alerts %s, outbox %d"):format(server(), #topic(), token() and "set" or "none", connection, sentToday(),
                 tostring(alertsOn()), #outbox)
         end },
         { "devices", function()
@@ -668,7 +685,7 @@ local function runText(text)
         local lines = {}
         for _, id in ipairs(sortedIds()) do lines[#lines + 1] = deviceLine(id) end
         if #lines == 0 then lines[1] = "no devices seen yet" end
-        lines[#lines + 1] = ("gateway v%s, sent today %d/%d"):format(version, sentToday(), DAILY_LIMIT)
+        lines[#lines + 1] = ("gateway v%s, sent today %d%s"):format(version, sentToday(), dailyLimit() and ("/" .. dailyLimit()) or "")
         return answer(table.concat(lines, "\n"), "Devices")
     end
     if first == "status" or first == "raw" then
@@ -782,7 +799,7 @@ local function socketLoop()
         local url = server():gsub("^http", "ws") .. "/" .. current .. "/ws" .. (lastId and ("?since=" .. lastId) or "")
         connection = "connecting"
         os.queueEvent("gateway_redraw")
-        local ws, err = http.websocket(url)
+        local ws, err = http.websocket(url, authHeaders())
         if ws then
             socket = ws
             connection = "connected"
@@ -942,6 +959,19 @@ local function mainLoop()
                 local value = ask("New topic, empty = random, the old one stops working:")
                 if value then
                     settings.set(PREFIX .. "topic", value ~= "" and value or randomTopic())
+                    settings.save()
+                    lastId = nil
+                    if socket then pcall(socket.close) end
+                end
+                draw()
+            elseif a == keys.s then
+                local value = ask("Server, empty = " .. SERVER .. ", now " .. server() .. ":")
+                if value then
+                    settings.set(PREFIX .. "server", value)
+                    value = ask("Access token (tk_...), paste with Ctrl+V, empty = none, - = keep:")
+                    if value and value ~= "-" then settings.set(PREFIX .. "token", value) end
+                    value = ask("Topic, empty = keep " .. topic() .. ":")
+                    if value and value ~= "" then settings.set(PREFIX .. "topic", value) end
                     settings.save()
                     lastId = nil
                     if socket then pcall(socket.close) end

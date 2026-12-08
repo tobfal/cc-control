@@ -45,7 +45,11 @@ Every change that devices should pick up needs `config.version` in `config.lua` 
 
 ## Web gateway for Claude
 
-The gateway topic is a secret and must never be committed or written into a paste. Keep it in the git-ignored file `.gateway-topic` in the repository root (ask Tobi if it is missing). Send a command with `curl -s -d "list" "https://ntfy.sh/$(cat .gateway-topic)"`, then read the answers with `curl -s "https://ntfy.sh/$(cat .gateway-topic)/json?poll=1&since=2m"` (one JSON object per line, answers have the tag `gateway`, files like `diag.txt` come as `attachment.url`). Every message counts against the server's 250 a day, so do not poll the devices in loops.
+The gateway runs against Tobi's own ntfy server `https://ntfy.tobfal.at` (on the server `tobfal-at`, ntfy from the official apt repository, config `/etc/ntfy/server.yml`, `auth-default-access: deny-all`, Caddy block `/etc/caddy/ntfy.caddy`). Topic `cc-control`. Users `cc-gateway` (token in game) and `claude` (token for me) may read and write `cc-*` only, Tobi has his own admin user. Server, topic and my token are in the git-ignored file `.gateway` (lines `server=`, `topic=`, `token=`); never commit or paste them.
+
+Send a command: `source <(sed 's/^/G_/' .gateway); curl -s -H "Authorization: Bearer $G_token" -d "list" "$G_server/$G_topic"`. Read answers: `curl -s -H "Authorization: Bearer $G_token" "$G_server/$G_topic/json?poll=1&since=2m"` (one JSON object per line, gateway answers carry the tag `gateway`, files like `diag.txt` come as `attachment.url` and need the same Authorization header).
+
+Server access for me: SSH user `ntfy-ops` (ssh alias `ntfy-ops`, Windows OpenSSH from Git Bash with `MSYS_NO_PATHCONV=1`). sudo only for `systemctl restart|status ntfy`, `systemctl reload caddy`, `ntfy user|access|token ...`, `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` and `ntfy-logs [lines]`; `/etc/ntfy/server.yml` and `/etc/caddy/ntfy.caddy` are writable for the group `ntfy-ops`. Never use root on that server.
 
 ## Talking to Tobi
 

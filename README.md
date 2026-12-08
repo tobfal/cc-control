@@ -241,7 +241,7 @@ A computer with a wireless or ender modem connects the devices to the internet t
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 gateway
 ```
 
-On the first start it makes up a random topic like `cc-k3x9...` and shows it on the screen. Whoever knows the topic can read and send commands, so treat it like a password. T sets a new one (empty = random), A switches alarms on and off, U updates, Q quits. Subscribe to the topic in the ntfy app or on ntfy.sh to read answers and alarms, and send commands as plain messages to the same topic. The gateway keeps a websocket open, sends each command over rednet like the remote does and posts the answer back. Its own messages carry the tag `gateway` and are not treated as commands. Messages older than two minutes are ignored, so nothing old runs after a reconnect.
+On the first start it makes up a random topic like `cc-k3x9...` and shows it with the server on the screen. Whoever knows the topic can read and send commands, so treat it like a password. S sets server, token and topic, T sets a new topic (empty = random), A switches alarms on and off, U updates, Q quits. Subscribe to the topic in the ntfy app or on ntfy.sh to read answers and alarms, and send commands as plain messages to the same topic. The gateway keeps a websocket open, sends each command over rednet like the remote does and posts the answer back. Its own messages carry the tag `gateway` and are not treated as commands. Messages older than two minutes are ignored, so nothing old runs after a reconnect.
 
 Commands:
 
@@ -256,6 +256,8 @@ Commands:
 Alarms go out when a reactor turns red (SCRAM, priority 5), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactor 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
 
 ntfy.sh allows 250 messages a day for each IP address, and all computers on the server share one. The gateway counts what it sends and keeps the last 30 for answers and reactor alarms. The count is on its screen and at the end of `list`.
+
+Instead of ntfy.sh the gateway can use an own ntfy server with access control (`auth-default-access: deny-all`, a user with read-write access to the topic and an access token). Press S on the gateway: server address (empty = ntfy.sh), access token (`tk_...`, paste with Ctrl+V) and topic. The token goes into the `Authorization` header of every request and of the websocket. On an own server there is no daily limit. In the ntfy app add the server with your own user and subscribe to the topic.
 
 ## Updates
 
