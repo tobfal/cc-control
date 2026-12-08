@@ -266,6 +266,8 @@ Commands:
 
 Alarms go out when a reactor turns red (SCRAM, priority 5), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactor 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
 
+An advanced monitor next to the gateway computer (made for a column 1 block wide and 3 high at scale 0.5) shows the connection, version, messages sent today and whether alarms are on, then every device with its state in color (green fine, yellow idle or waiting, orange or red for the same problems that raise alarms, gray for displays and turtles that are off), and below the newest commands with their time. On a small monitor each device gets one line in its state color. The monitor is found on its own, also when it is added later.
+
 ntfy.sh allows 250 messages a day for each IP address, and all computers on the server share one. The gateway counts what it sends and keeps the last 30 for answers and reactor alarms. The count is on its screen and at the end of `list`.
 
 Instead of ntfy.sh the gateway can use an own ntfy server with access control (`auth-default-access: deny-all`, a user with read-write access to the topic and an access token). Press S on the gateway: server address (empty = ntfy.sh), access token (`tk_...`, paste with Ctrl+V) and topic. The token goes into the `Authorization` header of every request and of the websocket. On an own server there is no daily limit. In the ntfy app add the server with your own user and subscribe to the topic.

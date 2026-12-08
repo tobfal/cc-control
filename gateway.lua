@@ -153,6 +153,7 @@ local outbox = {}
 local inbox = {}
 local logLines = {}
 local alertState = {}
+local recentCommands = {}
 local connection = "starting"
 local socket
 local resumeFrom
@@ -695,6 +696,8 @@ local function runText(text)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return end
     addLine("> " .. text)
+    recentCommands[#recentCommands + 1] = { t = os.date("!%H:%M", math.floor(os.epoch("local") / 1000)), text = text }
+    while #recentCommands > 40 do table.remove(recentCommands, 1) end
     local function answer(body, title)
         addLine("< " .. tostring(body):match("^[^\n]*"))
         publish(body, title or text:sub(1, 60), nil, { answer = true })
@@ -803,6 +806,94 @@ local function checkAlerts()
             end
         end
     end
+end
+
+local monitorName, monitorWindow
+
+local function monitorState(id)
+    local entry = devices[id]
+    local status = entry.status
+    local problem, priority = problemOf(id)
+    if problem then return problem, priority >= 4 and colors.red or colors.orange end
+    if entry.kind == "display" then
+        return tostring(status.view or status.program or "display"), colors.lightGray
+    end
+    if entry.kind == "turtle" and quietOf(entry) > OFFLINE.turtle then return stateText(id), colors.lightGray end
+    local text = stateText(id):lower()
+    if entry.kind == "reactor" then
+        local reactor = type(status.reactor) == "table" and status.reactor or {}
+        local burn = tonumber(reactor.actual or reactor.burn) or 0
+        if burn > 0 then text = text .. " " .. short(burn) end
+    end
+    local color = colors.lime
+    if status.stateColor == colors.orange or status.stateColor == colors.yellow then color = colors.yellow end
+    if entry.kind == "turtle" and status.phase ~= "mining" and status.phase ~= "returning" then color = colors.yellow end
+    return text, color
+end
+
+local function drawMonitor()
+    local monitor = peripheral.find("monitor")
+    if not monitor then
+        monitorName, monitorWindow = nil, nil
+        return
+    end
+    local name = peripheral.getName(monitor)
+    if name ~= monitorName or not monitorWindow then
+        monitor.setTextScale(0.5)
+        local mw, mh = monitor.getSize()
+        monitorName, monitorWindow = name, window.create(monitor, 1, 1, mw, mh, true)
+    end
+    local win = monitorWindow
+    local color = monitor.isColor()
+    local function c(value) return color and value or colors.white end
+    local w, h = win.getSize()
+    win.setVisible(false)
+    win.setBackgroundColor(colors.black)
+    win.clear()
+    local y = 0
+    local function put(text, fg, bg)
+        y = y + 1
+        if y > h then return end
+        win.setCursorPos(1, y)
+        win.setBackgroundColor(bg and c(bg) or colors.black)
+        win.setTextColor(c(fg or colors.white))
+        win.clearLine()
+        win.write(tostring(text):sub(1, w))
+    end
+    local online = connection == "connected"
+    put(" Gateway", colors.black, online and colors.lime or colors.red)
+    put(" " .. connection, online and colors.lime or colors.orange)
+    put((" v%s"):format(version), colors.lightGray)
+    put((" sent %d%s"):format(sentToday(), dailyLimit() and ("/" .. dailyLimit()) or ""), colors.lightGray)
+    put(" alerts " .. (alertsOn() and "on" or "off"), alertsOn() and colors.lightGray or colors.orange)
+    y = y + 1
+    put(" Devices", colors.black, colors.lightGray)
+    local ids = sortedIds()
+    local twoLines = 8 + #ids * 2 + 3 <= h
+    for _, id in ipairs(ids) do
+        local text, stateColor = monitorState(id)
+        local label = (outdated(devices[id].status) and "*" or "") .. nameOf(id)
+        if twoLines then
+            put(" " .. label, colors.white)
+            put("  " .. text, stateColor)
+        else
+            put(" " .. label, stateColor)
+        end
+    end
+    y = y + 1
+    if y + 2 <= h then
+        put(" Commands", colors.black, colors.lightGray)
+        local wide = w - 2
+        for i = #recentCommands, 1, -1 do
+            if y >= h then break end
+            local entry = recentCommands[i]
+            put(" " .. entry.t, colors.gray)
+            put("  " .. entry.text:sub(1, wide), colors.white)
+            if #entry.text > wide then put("  " .. entry.text:sub(wide + 1, wide * 2), colors.white) end
+        end
+        if #recentCommands == 0 then put(" none yet", colors.gray) end
+    end
+    win.setVisible(true)
 end
 
 local function handleIncoming(message)
@@ -945,6 +1036,7 @@ local function mainLoop()
     local ticks = 0
     local lastUpdateCheck = os.clock()
     draw()
+    pcall(drawMonitor)
     while true do
         local event, a, b, c = os.pullEvent()
         if event == "rednet_message" then
@@ -965,6 +1057,7 @@ local function mainLoop()
                 poll()
                 checkAlerts()
                 draw()
+                pcall(drawMonitor)
             end
             if ticks % 60 == 0 then rednet.broadcast(displayStatus(), protocolOf("display")) end
             if updateAt and os.clock() > updateAt then
@@ -985,6 +1078,10 @@ local function mainLoop()
                     publish("error: " .. tostring(err), "Gateway error", nil, { answer = true })
                 end
             end
+            pcall(drawMonitor)
+        elseif event == "monitor_resize" or event == "peripheral" or event == "peripheral_detach" then
+            monitorName, monitorWindow = nil, nil
+            pcall(drawMonitor)
         elseif event == "gateway_redraw" then
             draw()
         elseif event == "key" then
