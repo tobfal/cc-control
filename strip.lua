@@ -221,11 +221,13 @@ local function dump(side)
             local counted = detail and not config.trash[detail.name]
             local base = detail and config.itemBase(detail.name)
             local waited = 0
-            while turtle.getItemCount(slot) > 0 and not abort do
+            while turtle.getItemCount(slot) > 0 do
                 local before = turtle.getItemCount(slot)
                 if side.drop() then
                     local dropped = before - turtle.getItemCount(slot)
                     if counted and dropped > 0 then stats.mined[base] = (stats.mined[base] or 0) + dropped end
+                elseif abort then
+                    break
                 else
                     if waited == 0 then
                         print("Ender chest is full, waiting...")
@@ -368,7 +370,12 @@ unload = function(keepTrash, fuelTarget, fuelOnly)
     turtle.select(SLOTS[1])
     unloading = false
     if not done then print("Could not place ender chest.") end
-    log.write("unload %s, fuel %s, free slots %d", done and "ok" or "failed", tostring(turtle.getFuelLevel()), freeSlots())
+    local free = freeSlots()
+    if done and not fuelOnly and free == 0 then
+        done = false
+        print("Unloading freed no space.")
+    end
+    log.write("unload %s, fuel %s, free slots %d", done and "ok" or "failed", tostring(turtle.getFuelLevel()), free)
     return done
 end
 
