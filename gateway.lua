@@ -11,7 +11,7 @@ local POSITIONAL = {
     fuel = { "keep", "item" },
 }
 local TEXT_FIELDS = { name = true, find = true, chest = true, watch = true, unwatch = true }
-local MAX_AGE = 120
+local MAX_AGE = 300
 local DAILY_LIMIT = 250
 local RESERVE = 30
 local MESSAGE_BYTES = 3800
@@ -155,7 +155,7 @@ local logLines = {}
 local alertState = {}
 local connection = "starting"
 local socket
-local lastId
+local resumeFrom
 local seenIds, seenCount = {}, 0
 local sending = false
 local rebootWhenSent = false
@@ -327,7 +327,8 @@ end
 local function deviceLine(id)
     local entry = devices[id]
     local status = entry.status
-    local head = ("%s%s #%d: %s"):format(outdated(status) and "*" or "", nameOf(id), id, stateText(id))
+    local who = status.label and (nameOf(id) .. " #" .. id) or ("#" .. id)
+    local head = ("%s%s: %s"):format(outdated(status) and "*" or "", who, stateText(id))
     if entry.kind == "turtle" then
         local stats = type(status.stats) == "table" and status.stats or {}
         return ("%s, fuel %s, ores %s, %s"):format(head, short(status.fuel), short(stats.ores), worldText(status.world))
@@ -776,7 +777,6 @@ local function handleIncoming(message)
         seenIds[data.id] = true
         seenCount = seenCount + 1
         if seenCount > 500 then seenIds, seenCount = { [data.id] = true }, 1 end
-        lastId = data.id
     end
     if type(data.tags) == "table" then
         for _, tag in ipairs(data.tags) do
@@ -796,7 +796,8 @@ local function socketLoop()
     local delay = 5
     while true do
         local current = topic()
-        local url = server():gsub("^http", "ws") .. "/" .. current .. "/ws" .. (lastId and ("?since=" .. lastId) or "")
+        local url = server():gsub("^http", "ws") .. "/" .. current .. "/ws" .. (resumeFrom and ("?since=" .. resumeFrom) or "")
+        local opened = math.floor(os.epoch("utc") / 1000) - 5
         connection = "connecting"
         os.queueEvent("gateway_redraw")
         local ws, err = http.websocket(url, authHeaders())
@@ -812,6 +813,7 @@ local function socketLoop()
             end
             socket = nil
             pcall(ws.close)
+            if current == topic() then resumeFrom = opened end
             connection = "disconnected"
             addLine("connection closed")
         else
@@ -960,7 +962,7 @@ local function mainLoop()
                 if value then
                     settings.set(PREFIX .. "topic", value ~= "" and value or randomTopic())
                     settings.save()
-                    lastId = nil
+                    resumeFrom = nil
                     if socket then pcall(socket.close) end
                 end
                 draw()
@@ -973,7 +975,7 @@ local function mainLoop()
                     value = ask("Topic, empty = keep " .. topic() .. ":")
                     if value and value ~= "" then settings.set(PREFIX .. "topic", value) end
                     settings.save()
-                    lastId = nil
+                    resumeFrom = nil
                     if socket then pcall(socket.close) end
                 end
                 draw()
