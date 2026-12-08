@@ -243,12 +243,15 @@ CAPS[#CAPS + 1] = {
         { "energy", { "getStoredEnergy", "getEnergyStorage" } },
         { "energyMax", { "getEnergyCapacity", "getMaxEnergyStorage" } },
         { "energyUse", { "getEnergyUsage", "getAvgPowerUsage" } },
+        { "energyIn", { "getAverageEnergyInput", "getAvgPowerInjection" } },
         { "itemsUsed", { "getUsedItemStorage" } },
-        { "itemsTotal", { "getTotalItemStorage" } },
+        { "itemsTotal", { "getMaxItemStorage", "getTotalItemStorage" } },
         { "fluidsUsed", { "getUsedFluidStorage" } },
-        { "fluidsTotal", { "getTotalFluidStorage" } },
+        { "fluidsTotal", { "getMaxFluidStorage", "getTotalFluidStorage" } },
         { "chemUsed", { "getUsedChemicalStorage" } },
-        { "chemTotal", { "getTotalChemicalStorage" } },
+        { "chemTotal", { "getMaxChemicalStorage", "getTotalChemicalStorage" } },
+        { "extItemsUsed", { "getUsedExternalItemStorage" } },
+        { "extItemsTotal", { "getMaxExternalItemStorage" } },
         { "cpuList", { "getCraftingCPUs" } },
     },
     run = function(self)
@@ -279,10 +282,13 @@ CAPS[#CAPS + 1] = {
     lines = function()
         local s = state.storage
         local list = {
-            { ("Energy %s/%s AE  use %s AE/t"):format(short(s.energy), short(s.energyMax), short(s.energyUse)), colors.white },
+            { ("Energy %s/%s AE  in %s  use %s AE/t"):format(short(s.energy), short(s.energyMax), short(s.energyIn), short(s.energyUse)), colors.white },
             { ("Items %s  Fluids %s  Chemicals %s"):format(pct(ratio(s.itemsUsed, s.itemsTotal)), pct(ratio(s.fluidsUsed, s.fluidsTotal)), pct(ratio(s.chemUsed, s.chemTotal))), colors.white },
         }
-        if s.cpus then list[#list + 1] = { ("Crafting CPUs %d busy of %d"):format(s.cpusBusy, s.cpus), colors.lightGray } end
+        if type(s.extItemsTotal) == "number" and s.extItemsTotal > 0 then
+            list[#list + 1] = { ("External item storage %s"):format(pct(ratio(s.extItemsUsed, s.extItemsTotal))), colors.lightGray }
+        end
+        if s.cpus then list[#list + 1] = { ("Crafting CPUs %d busy of %d"):format(s.cpusBusy, s.cpus), s.cpus == 0 and colors.orange or colors.lightGray } end
         return list
     end,
 }

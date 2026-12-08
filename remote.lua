@@ -1181,8 +1181,9 @@ local function meMenu(id)
         local lines = { { state, color } }
         if status.online then
             lines[#lines + 1] = { ("Energy %s/%s AE"):format(short(storage.energy), short(storage.energyMax)) }
+            lines[#lines + 1] = { ("In %s Use %s AE/t"):format(short(storage.energyIn), short(storage.energyUse)) }
             lines[#lines + 1] = { ("Items %s Fl %s Ch %s"):format(pct(ratio(storage.itemsUsed, storage.itemsTotal)), pct(ratio(storage.fluidsUsed, storage.fluidsTotal)), pct(ratio(storage.chemUsed, storage.chemTotal))) }
-            if storage.cpus then lines[#lines + 1] = { ("CPUs %d busy of %d"):format(storage.cpusBusy or 0, storage.cpus) } end
+            if storage.cpus then lines[#lines + 1] = { ("CPUs %d busy of %d"):format(storage.cpusBusy or 0, storage.cpus), storage.cpus == 0 and colors.orange or nil } end
         end
         if outdated(status) then lines[#lines + 1] = { ("v%s (outdated)"):format(tostring(status.version)), colors.orange } end
         return jobLine(id, lines)
