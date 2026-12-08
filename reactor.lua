@@ -282,24 +282,28 @@ local RULES = {
         trip = function(d) return above(d.reactor.damage, get("maxDamage")) end,
         ok = function(d) return not above(d.reactor.damage, get("maxDamage") * 0.5) end,
         text = function(d) return "damage " .. short(d.reactor.damage) .. "%" end,
+        wait = function(d) return ("damage %s%%, ok at %s%%"):format(short(d.reactor.damage), short(get("maxDamage") * 0.5)) end,
     },
     {
         key = "temp",
         trip = function(d) return above(d.reactor.temp, get("maxTemp")) end,
         ok = function(d) return not above(d.reactor.temp, get("maxTemp") - 200) end,
         text = function(d) return ("temperature %dK"):format(d.reactor.temp or 0) end,
+        wait = function(d) return ("temperature %dK, resumes below %dK"):format(d.reactor.temp or 0, get("maxTemp") - 200) end,
     },
     {
         key = "coolant",
         trip = function(d) return below(d.reactor.coolant, get("minCoolant")) end,
         ok = function(d) return not below(d.reactor.coolant, math.min(0.99, get("minCoolant") + 0.2)) end,
         text = function(d) return "reactor coolant " .. pct(d.reactor.coolant) end,
+        wait = function(d) return "reactor coolant " .. pct(d.reactor.coolant) .. ", resumes at " .. pct(math.min(0.99, get("minCoolant") + 0.2)) end,
     },
     {
         key = "heated",
         trip = function(d) return above(d.reactor.heated, get("maxHeated")) end,
         ok = function(d) return not above(d.reactor.heated, math.max(0, get("maxHeated") - 0.3)) end,
         text = function(d) return "hot coolant backing up " .. pct(d.reactor.heated) end,
+        wait = function(d) return "hot coolant " .. pct(d.reactor.heated) .. ", resumes at " .. pct(math.max(0, get("maxHeated") - 0.3)) end,
     },
     {
         key = "boiler", device = "boiler",
@@ -312,12 +316,14 @@ local RULES = {
         trip = function(d) return below(d.boiler.water, get("minWater")) end,
         ok = function(d) return not below(d.boiler.water, math.min(0.99, get("minWater") + 0.2)) end,
         text = function(d) return "boiler water " .. pct(d.boiler.water) end,
+        wait = function(d) return "boiler water " .. pct(d.boiler.water) .. ", resumes at " .. pct(math.min(0.99, get("minWater") + 0.2)) end,
     },
     {
         key = "steam", device = "boiler", load = true,
         trip = function(d) return above(d.boiler.steam, get("maxSteam")) end,
         ok = function(d) return not above(d.boiler.steam, math.max(0, get("maxSteam") - 0.3)) end,
         text = function(d) return "boiler steam full " .. pct(d.boiler.steam) end,
+        wait = function(d) return "boiler steam " .. pct(d.boiler.steam) .. ", resumes at " .. pct(math.max(0, get("maxSteam") - 0.3)) end,
     },
     {
         key = "turbine", device = "turbine",
@@ -330,12 +336,14 @@ local RULES = {
         trip = function(d) return type(d.turbine.energy) == "number" and d.turbine.energy >= get("maxEnergy") end,
         ok = function(d) return not above(d.turbine.energy, get("resumeEnergy")) end,
         text = function(d) return "turbine energy full " .. pct(d.turbine.energy) end,
+        wait = function(d) return "turbine energy " .. pct(d.turbine.energy) .. ", resumes at " .. pct(get("resumeEnergy")) end,
     },
     {
         key = "waste", load = true,
         trip = function(d) return type(d.reactor.waste) == "number" and d.reactor.waste >= get("maxWaste") end,
         ok = function(d) return not above(d.reactor.waste, math.max(0, get("maxWaste") - 0.3)) end,
         text = function(d) return "waste tank " .. pct(d.reactor.waste) end,
+        wait = function(d) return "waste tank " .. pct(d.reactor.waste) .. ", resumes at " .. pct(math.max(0, get("maxWaste") - 0.3)) end,
     },
 }
 
@@ -412,6 +420,10 @@ local function stateOf()
     if trip and trip.key ~= "idle" then
         local text = "SCRAM: " .. trip.text
         if trip.latched then return text .. " (start manually)", colors.red end
+        if trip.resolved and mode == "auto" then
+            if trip.waiting then return "WAITING: " .. trip.waiting, colors.orange end
+            return "WAITING TO START", colors.orange
+        end
         return text, trip.color or colors.red
     end
     if mode == "auto" then return "WAITING TO START", colors.orange end
@@ -422,6 +434,7 @@ local function detailOf()
     if not trip or data.reactor.active then return nil end
     if trip.latched then return "manual start needed" end
     if mode ~= "auto" then return nil end
+    if trip.resolved and trip.waiting then return "after SCRAM: " .. trip.text end
     if trip.waiting then return "waiting for: " .. trip.waiting end
     if not get("autoRestart") then return "auto restart is off" end
     local seconds = restartIn()
@@ -475,12 +488,13 @@ local function tick()
             local wasRunning = active or mode == "auto"
             trip = { key = rule.key, latched = latched, color = color }
             if wasRunning then
-                addEvent("SCRAM: " .. text .. (latched and ", manual start needed" or ""), color)
+                addEvent((active and "SCRAM: " or "blocked: ") .. text .. (latched and ", manual start needed" or ""), color)
             end
         end
         trip.text = text
         trip.clearSince = nil
         trip.waiting = nil
+        trip.resolved = nil
     elseif trip and active then
         trip = nil
     elseif trip then
@@ -489,6 +503,7 @@ local function tick()
             if ok then trip = nil end
         elseif ok then
             trip.waiting = nil
+            trip.resolved = true
             trip.clearSince = trip.clearSince or os.clock()
             if not trip.latched and get("autoRestart") and os.clock() - trip.clearSince >= get("restartDelay") then
                 local started, err = startReactor()
@@ -502,7 +517,8 @@ local function tick()
             end
         else
             trip.clearSince = nil
-            trip.waiting = blocking.text(data)
+            trip.waiting = (blocking.wait or blocking.text)(data)
+            trip.resolved = blocking.key ~= trip.key
         end
     elseif mode == "auto" and not active and data.reactor.online then
         trip = { key = "idle", text = "waiting to start", clearSince = os.clock(), color = colors.orange }
