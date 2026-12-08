@@ -5,11 +5,12 @@ ComputerCraft (CC:Tweaked) programs for Tobi's All The Mods 10 server (Minecraft
 ## What is in here
 
 - Strip miner for mining turtles: `startup.lua`, `menu.lua`, `strip.lua`, `nav.lua`, `pos.lua`, `slots.lua`, `tools.lua`, `comms.lua`, `idle.lua`, `log.lua`, `diag.lua`, `update.lua`. Uses an Advanced Peripherals geo scanner, an EnderStorage ender chest for unloading and refuelling, and a wireless/ender modem.
-- `remote.lua`: remote control for a pocket computer. Start screen groups Reactors, Turtles and Displays; each group opens a list, each device has its own menu. "A" opens "All devices".
+- `remote.lua`: remote control for a pocket computer. Start screen groups Reactors, Storage, Turtles and Displays; each group opens a list, each device has its own menu. "A" opens "All devices".
 - `dashboard.lua`: big advanced-monitor control center for the turtles.
 - `reactor.lua`: controller for a Mekanism fission reactor with thermoelectric boiler and industrial turbine (wired modems to the multiblocks, ender modem for rednet). Safety SCRAM rules, auto restart, burn rate, power usage calculation, event log `/reactor.log`, data log `/reactor_data.csv`, log upload to pastebin.
 - `reactordisplay.lua`: advanced-monitor display for one reactor (panels, graphs, events).
-- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay]`. No argument installs the turtle files (`config.files`).
+- `mebridge.lua`: backend for an Advanced Peripherals ME Bridge on the AE2 network (own computer, ender modem). Capabilities in the `CAPS` list (storage, watched items with rates, stock keeping via autocrafting); supports both the new and the legacy ME Bridge method names. Event log `/me.log`, watched items and stock rules in the setting `me.items`.
+- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay|mebridge]`. No argument installs the turtle files (`config.files`).
 - `config.lua`: defaults, file lists and `config.version`.
 
 README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change.
@@ -20,6 +21,7 @@ Rednet protocols, each suffixed with `:<group>` when the setting `strip.group` i
 
 - `stripminer`: turtles and the dashboard.
 - `reactor`: reactor computers. Status broadcast every 0.5 s and right after each command.
+- `me`: ME bridge computers. Status broadcast every 5 s and right after each command.
 - `display`: dashboard and reactor display answer `status`, `update`, `reboot`, `name` here and announce themselves every 60 s.
 
 Commands are `{ type = "command", command, target, seq, ... }`. Devices answer with `{ type = "ack", ok }` and then `{ type = "result", ok, message }`; `seq` deduplicates resends. A `status` request without `seq` is answered with a status message only.

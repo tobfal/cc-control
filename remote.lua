@@ -1,6 +1,7 @@
 local BASE_PROTOCOL = "stripminer"
 local REACTOR_BASE = "reactor"
 local DISPLAY_BASE = "display"
+local ME_BASE = "me"
 
 local function groupProtocol(base)
     local group = settings.get("strip.group")
@@ -11,6 +12,8 @@ end
 local PROTOCOL = groupProtocol()
 local REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
 local DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
+local ME_PROTOCOL = groupProtocol(ME_BASE)
+local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
 local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display" }
@@ -18,7 +21,7 @@ local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
 local ALWAYS_WAIT = { log = true, ores = true, config = true }
-local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30 }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20 }
 
 local PHASE_COLORS = {
     mining = colors.lime, idle = colors.lightGray, paused = colors.yellow, waiting = colors.orange,
@@ -70,6 +73,7 @@ local accentFg = isColor and colors.white or colors.black
 local turtles = {}
 local reactors = {}
 local displays = {}
+local storages = {}
 local jobs = {}
 local results = {}
 local messages = {}
@@ -113,7 +117,7 @@ local function wrap(text, width)
 end
 
 local function nameOf(id)
-    local entry = turtles[id] or reactors[id] or displays[id]
+    local entry = turtles[id] or reactors[id] or displays[id] or storages[id]
     return (entry and entry.status.label) or ("#" .. id)
 end
 
@@ -194,6 +198,8 @@ local function remember(id, message, protocol)
         if message.kind == "reactor" then reactors[id] = { status = message, seen = os.clock() } end
     elseif protocol == DISPLAY_PROTOCOL then
         if message.kind == "display" then displays[id] = { status = message, seen = os.clock() } end
+    elseif protocol == ME_PROTOCOL then
+        if message.kind == "me" then storages[id] = { status = message, seen = os.clock() } end
     else
         turtles[id] = { status = message, seen = os.clock() }
     end
@@ -221,7 +227,7 @@ local function startJob(id, command, extra, label)
         command = command,
         label = label or command,
         message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
-        protocol = (reactors[id] and REACTOR_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or PROTOCOL,
+        protocol = (reactors[id] and REACTOR_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or (storages[id] and ME_PROTOCOL) or PROTOCOL,
         state = "sending",
         started = os.clock(),
         deadline = os.clock() + 180,
@@ -243,6 +249,7 @@ local function onReply(sender, reply)
                     local reason = mining and "not possible while mining, stop it first" or "turtle does not know it"
                     if reactors[sender] then reason = "reactor does not know it, update it" end
                     if displays[sender] then reason = "display does not know it" end
+                    if storages[sender] then reason = "ME bridge does not know it, update it" end
                     finish(job, false, reason)
                 elseif mining and not ALWAYS_WAIT[job.command] then
                     finish(job, true, "received, acting now")
@@ -281,6 +288,7 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, REACTOR_PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, DISPLAY_PROTOCOL)
+    rednet.broadcast({ type = "command", command = "status" }, ME_PROTOCOL)
 end
 
 local tickTimer, lastTick, ticks = nil, -10, 0
@@ -293,7 +301,7 @@ local function ensureTimer()
 end
 
 local function handleEvent(event, a, b, c)
-    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL) then
+    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL or c == ME_PROTOCOL) then
         remember(a, b, c)
         onReply(a, b)
         return true
@@ -703,7 +711,7 @@ end
 local function reactorEvents(id)
     local offset = 0
     while true do
-        local entry = reactors[id]
+        local entry = reactors[id] or storages[id]
         local list = entry and type(entry.status.events) == "table" and entry.status.events or {}
         local lines = {}
         for _, event in ipairs(list) do
@@ -831,15 +839,24 @@ local function allMenu()
     for _, id in ipairs(turtleIds) do everything[#everything + 1] = id end
     for id in pairs(reactors) do everything[#everything + 1] = id end
     for id in pairs(displays) do everything[#everything + 1] = id end
+    for id in pairs(storages) do everything[#everything + 1] = id end
     if #everything == 0 then return notify("Nothing found yet.") end
     local old = {}
     for _, id in ipairs(everything) do
-        local entry = turtles[id] or reactors[id] or displays[id]
+        local entry = turtles[id] or reactors[id] or displays[id] or storages[id]
         if outdated(entry.status) then old[#old + 1] = id end
     end
     local logIds = {}
     for _, id in ipairs(turtleIds) do logIds[#logIds + 1] = id end
-    for id in pairs(reactors) do logIds[#logIds + 1] = id end
+    local reactorCount, storageCount = 0, 0
+    for id in pairs(reactors) do
+        logIds[#logIds + 1] = id
+        reactorCount = reactorCount + 1
+    end
+    for id in pairs(storages) do
+        logIds[#logIds + 1] = id
+        storageCount = storageCount + 1
+    end
     local displayCount = 0
     for _ in pairs(displays) do displayCount = displayCount + 1 end
     local options = {
@@ -851,7 +868,7 @@ local function allMenu()
         { ("Reboot all displays (%d)"):format(displayCount) },
         { "Messages" },
     }
-    local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors %d displays"):format(#turtleIds, #logIds - #turtleIds, displayCount) }
+    local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors"):format(#turtleIds, reactorCount), ("%d ME bridges %d displays"):format(storageCount, displayCount) }
     local choice = choose("All devices", options, info)
     if choice == 1 then
         if #old == 0 then return notify("Everything is on v" .. version .. ".") end
@@ -894,9 +911,11 @@ local function changeGroup(first)
     PROTOCOL = groupProtocol()
     REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
     DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
+    ME_PROTOCOL = groupProtocol(ME_BASE)
     for id in pairs(turtles) do turtles[id] = nil end
     for id in pairs(reactors) do reactors[id] = nil end
     for id in pairs(displays) do displays[id] = nil end
+    for id in pairs(storages) do storages[id] = nil end
     ensureTimer()
 end
 
@@ -994,11 +1013,208 @@ local function displayMenu(id)
     end
 end
 
+local function ratio(used, total)
+    if type(used) ~= "number" or type(total) ~= "number" or total <= 0 then return nil end
+    return used / total
+end
+
+local function lowItems(status)
+    local low = 0
+    for _, item in ipairs(type(status.items) == "table" and status.items or {}) do
+        if item.min and type(item.amount) == "number" and item.amount < item.min then low = low + 1 end
+    end
+    return low
+end
+
+local function meState(entry)
+    local quiet = os.clock() - entry.seen
+    if quiet > ME_OFFLINE then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
+    local status = entry.status
+    if not status.found then return "no bridge", colors.red end
+    if not status.online then return "ME offline", colors.red end
+    if lowItems(status) > 0 then return "low stock", colors.orange end
+    return "online", colors.lime
+end
+
+local function drawMeRow(id, row, bg, selectedRow)
+    local entry = storages[id]
+    local status = entry.status
+    local storage = status.storage or {}
+    local state, color = meState(entry)
+    local name = nameOf(id) .. (outdated(status) and "*" or "")
+    writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
+    writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
+    local detail = (" Items %s E %s"):format(pct(ratio(storage.itemsUsed, storage.itemsTotal)), pct(ratio(storage.energy, storage.energyMax)))
+    if storage.cpus then detail = detail .. (" CPU %d/%d"):format(storage.cpusBusy or 0, storage.cpus) end
+    local job = activeJob(id)
+    if job then detail = " " .. job.label .. "..." end
+    writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
+end
+
+local function meIds()
+    local ids = {}
+    for id in pairs(storages) do ids[#ids + 1] = id end
+    table.sort(ids, function(x, y) return nameOf(x) < nameOf(y) end)
+    return ids
+end
+
+local function rowText(label, value)
+    label, value = tostring(label), tostring(value)
+    local room = w - 3 - #value
+    if #label > room then label = label:sub(1, math.max(1, room - 2)) .. ".." end
+    return label .. string.rep(" ", math.max(1, w - 2 - #label - #value)) .. value
+end
+
+local function amountText(item)
+    local text = short(item.amount)
+    if item.min then text = text .. "/" .. short(item.min) end
+    return text
+end
+
+local function rateText(rate)
+    if type(rate) ~= "number" then return "rate after 2 min" end
+    rate = math.floor(rate + 0.5)
+    return ("%s%s per hour"):format(rate >= 0 and "+" or "", short(rate))
+end
+
+local function trackedItem(id, name)
+    local entry = storages[id]
+    for _, item in ipairs(entry and type(entry.status.items) == "table" and entry.status.items or {}) do
+        if item.name == name then return item end
+    end
+    return nil
+end
+
+local function jobLine(id, lines)
+    local job = activeJob(id)
+    if job then
+        lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
+    elseif results[id] and os.clock() - results[id].t < 120 then
+        for _, line in ipairs(wrap(results[id].text, w)) do lines[#lines + 1] = { line, results[id].ok and colors.lime or colors.red } end
+    end
+    return lines
+end
+
+local function itemMenu(id, name, found)
+    local display = (found and found.display) or name
+    local function current() return trackedItem(id, name) or found or { name = name } end
+    local function info()
+        local item = current()
+        local lines = { { name, colors.gray } }
+        lines[#lines + 1] = { "Stored " .. short(item.amount) .. (item.craftable and " (craftable)" or "") }
+        if item.watch then lines[#lines + 1] = { rateText(item.rate), (item.rate or 0) < 0 and colors.orange or colors.lightGray } end
+        if item.min then
+            local low = type(item.amount) == "number" and item.amount < item.min
+            lines[#lines + 1] = { ("Keep %s%s"):format(short(item.min), item.batch and (", batch " .. item.batch) or ""), low and colors.orange or colors.lime }
+        end
+        if item.crafting and not item.note then lines[#lines + 1] = { "crafting", colors.yellow } end
+        if item.note then
+            for _, line in ipairs(wrap(item.note, w)) do lines[#lines + 1] = { line, colors.lightGray } end
+        end
+        return jobLine(id, lines)
+    end
+    while true do
+        local actions
+        local function options()
+            local item = current()
+            actions = {
+                { item.watch and "Stop watching" or "Watch", function()
+                    startJob(id, item.watch and "unwatch" or "watch", { name = name, display = display }, (item.watch and "unwatch " or "watch ") .. display)
+                end },
+                { item.min and ("Keep in stock: " .. short(item.min)) or "Keep in stock", function()
+                    local text = ask("Keep in stock", "minimum, 0 = off, batch size optional: 500 64")
+                    local min, batch = tostring(text or ""):match("^%s*(%d+)%s*(%d*)")
+                    if not min then return end
+                    startJob(id, "stock", { name = name, min = tonumber(min), batch = tonumber(batch), display = display }, "stock " .. display .. " " .. min)
+                end },
+                { "Craft now", function()
+                    local count = tonumber(ask("Craft " .. display, "amount"))
+                    if not count then return end
+                    startJob(id, "craft", { name = name, count = count }, "craft " .. short(count) .. " " .. display)
+                end },
+            }
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1] } end
+            return list
+        end
+        local choice = choose(display, options, info)
+        if not choice then return end
+        if actions[choice] then actions[choice][2]() end
+    end
+end
+
+local function findItem(id)
+    local query = ask("Find item", "part of the name")
+    if not query or query == "" then return end
+    local request = startJob(id, "find", { value = query }, "find " .. query)
+    request.silent = true
+    local job = waitJob(request, "Searching")
+    if not job then return end
+    local data = job.data
+    if job.state ~= "done" or type(data) ~= "table" or type(data.results) ~= "table" then return notify("Failed: " .. tostring(job.result)) end
+    local list = data.results
+    if #list == 0 then return notify("Nothing found for " .. query .. ".") end
+    local options = {}
+    for i, item in ipairs(list) do
+        options[i] = { rowText(item.display, short(item.amount) .. (item.craftable and "+" or "")), item.amount == 0 and colors.lightGray or nil }
+    end
+    local total = tonumber(data.total) or #list
+    local info = { (total > #list and ("%d found, first %d"):format(total, #list) or ("%d found"):format(total)) .. ", + craftable" }
+    while true do
+        local choice = choose("Find: " .. query, options, info)
+        if not choice then return end
+        itemMenu(id, list[choice].name, list[choice])
+    end
+end
+
+local function meMenu(id)
+    local function info()
+        local entry = storages[id]
+        if not entry then return { "unknown ME bridge" } end
+        local status = entry.status
+        local storage = status.storage or {}
+        local state, color = meState(entry)
+        local lines = { { state, color } }
+        if status.online then
+            lines[#lines + 1] = { ("Energy %s/%s AE"):format(short(storage.energy), short(storage.energyMax)) }
+            lines[#lines + 1] = { ("Items %s Fl %s Ch %s"):format(pct(ratio(storage.itemsUsed, storage.itemsTotal)), pct(ratio(storage.fluidsUsed, storage.fluidsTotal)), pct(ratio(storage.chemUsed, storage.chemTotal))) }
+            if storage.cpus then lines[#lines + 1] = { ("CPUs %d busy of %d"):format(storage.cpusBusy or 0, storage.cpus) } end
+        end
+        if outdated(status) then lines[#lines + 1] = { ("v%s (outdated)"):format(tostring(status.version)), colors.orange } end
+        return jobLine(id, lines)
+    end
+    while true do
+        local actions
+        local function options()
+            local status = storages[id] and storages[id].status or {}
+            actions = { { "Find item", function() findItem(id) end, colors.lime } }
+            for _, item in ipairs(type(status.items) == "table" and status.items or {}) do
+                local low = item.min and type(item.amount) == "number" and item.amount < item.min
+                local color = low and colors.orange or (item.crafting and colors.yellow or nil)
+                actions[#actions + 1] = { rowText(item.display, amountText(item)), function() itemMenu(id, item.name, item) end, color }
+            end
+            actions[#actions + 1] = { "Events", function() reactorEvents(id) end }
+            actions[#actions + 1] = { "Upload log", function() startJob(id, "log", nil, "log") end }
+            actions[#actions + 1] = { "Rename", function() rename(id) end }
+            actions[#actions + 1] = { outdated(status) and ("Update to v" .. version) or "Update", function() startJob(id, "update") end, outdated(status) and colors.orange or nil }
+            actions[#actions + 1] = { "Reboot", function() startJob(id, "reboot") end }
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
+        local choice = choose(nameOf(id), options, info)
+        if not choice then return end
+        if actions[choice] then actions[choice][2]() end
+    end
+end
+
 local function openDevice(id)
     if reactors[id] then
         reactorMenu(id)
     elseif displays[id] then
         displayMenu(id)
+    elseif storages[id] then
+        meMenu(id)
     else
         turtleMenu(id)
     end
@@ -1081,6 +1297,18 @@ local CATEGORIES = {
         end,
     },
     {
+        title = "Storage", ids = meIds,
+        state = function(id) return meState(storages[id]) end,
+        extra = function(ids)
+            local entry = storages[ids[1]]
+            local storage = entry and entry.status.storage or {}
+            if #ids == 1 then
+                return ("Items %s  Energy %s"):format(pct(ratio(storage.itemsUsed, storage.itemsTotal)), pct(ratio(storage.energy, storage.energyMax))), colors.lightGray
+            end
+            return versionText(ids, storages)
+        end,
+    },
+    {
         title = "Turtles", ids = sortedIds,
         state = function(id) return stateOf(turtles[id]) end,
         extra = function(ids) return versionText(ids, turtles) end,
@@ -1124,6 +1352,8 @@ local function drawList(ids, selected, title)
             drawReactorRow(id, row, bg, i == selected)
         elseif displays[id] then
             drawDisplayRow(id, row, bg, i == selected)
+        elseif storages[id] then
+            drawMeRow(id, row, bg, i == selected)
         else
             local entry = turtles[id]
             local status = entry.status

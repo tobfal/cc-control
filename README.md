@@ -6,7 +6,8 @@ ComputerCraft programs for an ATM10 base, all updating themselves from this repo
 
 - **Strip miner** for mining turtles with an arrow-key menu, automatic refueling, EnderStorage ender chest unloading and a dashboard.
 - **Reactor control** for a Mekanism fission reactor with boiler and turbine: automatic SCRAM, auto restart and burn rate control.
-- **Remote** for a pocket computer that lists and controls turtles and reactors.
+- **ME bridge** backend for an Applied Energistics network: storage and energy overview, watched items with rates, automatic stock keeping through autocrafting.
+- **Remote** for a pocket computer that lists and controls turtles, reactors and ME bridges.
 - **Reactor display** for a big advanced monitor.
 
 This repository was called `cc-stripminer` before. Devices installed from the old name keep updating, GitHub forwards the old address.
@@ -70,7 +71,7 @@ Install the remote on a pocket computer or computer with a wireless or ender mod
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 remote
 ```
 
-The start screen shows three groups, Reactors, Turtles and Displays, each with how many there are, their states (problems first, e.g. "1 chest full, 2 mining") and either the total power produced and used or how many are outdated. Enter or a tap opens the group. The turtle list shows every turtle in range with name, state (chest full, low fuel and no signal included), Y level, fuel and target ores; an asterisk marks turtles with an older version than the remote. Pick one with the arrow keys or by tapping it. The menu only shows actions that fit the turtle's state: when idle start or resume, go to Y, move, set position, settings, refuel, unload, rename; when mining pause or continue, stop here, return home, unload, refuel; always update, upload log and reboot. Commands run in the background: the remote resends them until the turtle confirms, shows the running command under the turtle and pops up the result at the bottom, so you can keep using the remote meanwhile. Turtles with problems (chest full, out of fuel, low fuel, no signal) are listed first. Settings show the current value of every setting. "Mined items" shows what a mining turtle has unloaded in its current run. A opens "All devices" with update outdated and update all (turtles, reactors and displays), pause all and continue all (turtles), upload all logs (turtles and reactors) and reboot all displays. M shows the last 40 results, for example all pastebin codes after uploading logs. The remote updates itself on start; U updates it now, G changes the group, Q quits.
+The start screen shows four groups, Reactors, Storage (ME bridges), Turtles and Displays, each with how many there are, their states (problems first, e.g. "1 chest full, 2 mining") and either the total power produced and used or how many are outdated. Enter or a tap opens the group. The turtle list shows every turtle in range with name, state (chest full, low fuel and no signal included), Y level, fuel and target ores; an asterisk marks turtles with an older version than the remote. Pick one with the arrow keys or by tapping it. The menu only shows actions that fit the turtle's state: when idle start or resume, go to Y, move, set position, settings, refuel, unload, rename; when mining pause or continue, stop here, return home, unload, refuel; always update, upload log and reboot. Commands run in the background: the remote resends them until the turtle confirms, shows the running command under the turtle and pops up the result at the bottom, so you can keep using the remote meanwhile. Turtles with problems (chest full, out of fuel, low fuel, no signal) are listed first. Settings show the current value of every setting. "Mined items" shows what a mining turtle has unloaded in its current run. A opens "All devices" with update outdated and update all (turtles, reactors, ME bridges and displays), pause all and continue all (turtles), upload all logs (turtles, reactors and ME bridges) and reboot all displays. M shows the last 40 results, for example all pastebin codes after uploading logs. The remote updates itself on start; U updates it now, G changes the group, Q quits.
 
 While a turtle is idle in its menu it keeps the modem equipped instead of the pickaxe (the chunk controller stays) and answers right away. While mining it only listens during its check-ins every `commInterval` moves, so the remote resends a command until the turtle confirms it. `stop` leaves the turtle where it is with the run saved, `home` brings it back, `update` stops, updates, reboots and then continues the run on its own. A turtle that is already on its way home finishes the way home (unloading as usual) and updates when it arrives. If unloading frees no space, the turtle counts it as failed and waits 15 seconds before it tries again.
 
@@ -186,6 +187,28 @@ wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=
 ```
 
 The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## ME bridge
+
+A computer next to an Advanced Peripherals ME Bridge, with a wireless or ender modem, works as a backend for the ME network. The ME Bridge must be cabled to the ME network like any other device and uses a channel.
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 mebridge
+```
+
+The program is built from capabilities in the `CAPS` list of `mebridge.lua`. Each one has a `key`, an `interval` in seconds and a `run` function, and optionally `lines` for the computer screen; new features are added there.
+
+- **storage** (every 5 s): network online, stored energy, capacity and usage in AE, used share of item, fluid and chemical storage, busy crafting CPUs.
+- **items** (every 10 s): amounts of all watched and stocked items, with the change per hour over the last hour (shown after 2 minutes).
+- **stock** (every 30 s): keeps a minimum amount of an item. When there is less, it asks the ME system to craft the missing amount, or at most the batch size if one is set. It does not ask again while that item is being crafted. A failed request (no pattern, missing ingredients) is logged once and then again every 10 minutes while it keeps failing.
+
+Watched items and stock rules are saved in the setting `me.items`. The bridge is looked up again every 5 seconds if it is missing, so it can be broken and placed again while the program runs. Both the new Advanced Peripherals method names (`getItems`, `getStoredEnergy`, `isCrafting`, ...) and the older ones (`listItems`, `getEnergyStorage`, `isItemCrafting`, ...) work. "Upload log" also writes the bridge's method list, the first item of the item list and the crafting CPUs, so the API in use can be checked.
+
+Computer keys: F find an item, W watch or unwatch, S stock rule (minimum, 0 = off, optional batch size after a space, e.g. `500 64`), C craft now, P upload log, N name, G group, U update. Items can be given as part of the name (a list to pick from appears when there are several) or as the full id like `minecraft:iron_ingot`.
+
+In the remote, the Storage group shows each bridge with state (online, low stock, ME offline, no bridge), item storage, energy and CPUs. Its menu starts with "Find item" (search by name or id, shows the 20 largest matches, `+` marks craftable ones), then all watched and stocked items with amount and minimum (orange when below), then events, upload log, rename, update and reboot. An item opens a menu with watch or stop watching, keep in stock and craft now.
+
+ME bridges use the rednet protocol `me` (or `me:<group>`) and broadcast `{ type = "status", kind = "me", found, online, state, storage, items, events, ... }` every 5 seconds and right after every command. Commands: `status`, `find` (`value`, answers with `results` and `total`), `watch` and `unwatch` (`name`), `stock` (`name`, `min`, optional `batch`; `min` 0 removes the rule), `craft` (`name`, `count`), `log`, `name` (`value`), `update`, `reboot`. `name` may be part of the item name if it matches exactly one item.
 
 ## Updates
 
