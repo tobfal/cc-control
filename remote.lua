@@ -16,7 +16,7 @@ local ME_PROTOCOL = groupProtocol(ME_BASE)
 local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
-local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display" }
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display", gateway = "web gateway" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000

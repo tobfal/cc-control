@@ -9,6 +9,7 @@ ComputerCraft programs for an ATM10 base, all updating themselves from this repo
 - **ME bridge** backend for an Applied Energistics network: storage and energy overview, watched items with rates, automatic stock keeping through autocrafting.
 - **Remote** for a pocket computer that lists and controls turtles, reactors and ME bridges.
 - **Reactor display** for a big advanced monitor.
+- **Web gateway** that forwards commands from the internet (through ntfy.sh) to every device and sends answers and alarms back.
 
 This repository was called `cc-stripminer` before. Devices installed from the old name keep updating, GitHub forwards the old address.
 
@@ -231,6 +232,30 @@ wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=
 ```
 
 The top shows the state, below are panels for energy (stored, input, usage, net, crafting CPUs), storage (item types, item count, item, fluid, chemical and external storage) and the turtle chest (imported items, last import, fuel sent, slots, fuel level, problems). Below are graphs for item storage, stored AE and items per minute coming from the turtles (every 20 seconds, 2 hours, saved to `/medisplay.dat`), the watched items with amount, minimum and change per hour, the items imported from the turtles, the most stored items and the events. With more than one ME bridge tap `< 1/2 >` in the title. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## Web gateway
+
+A computer with a wireless or ender modem connects the devices to the internet through [ntfy.sh](https://ntfy.sh), a free message service. It needs the HTTP API with websockets, which ATM10 servers usually have on:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 gateway
+```
+
+On the first start it makes up a random topic like `cc-k3x9...` and shows it on the screen. Whoever knows the topic can read and send commands, so treat it like a password. T sets a new one (empty = random), A switches alarms on and off, U updates, Q quits. Subscribe to the topic in the ntfy app or on ntfy.sh to read answers and alarms, and send commands as plain messages to the same topic. The gateway keeps a websocket open, sends each command over rednet like the remote does and posts the answer back. Its own messages carry the tag `gateway` and are not treated as commands. Messages older than two minutes are ignored, so nothing old runs after a reconnect.
+
+Commands:
+
+- `help` lists everything below.
+- `list` gives one line per device: state, fuel, ores and position for turtles, burn rate, temperature, damage, turbine energy and production for reactors, storage and turtle chest for ME bridges. `*` marks devices with an older version.
+- `status <device>` gives the details, `raw <device>` the full status as a file.
+- `<device> <command> [args]` sends a command. The device is its name (case does not matter, spaces are fine) or `#id`. Arguments follow the remote: `Primus move up 3`, `Base Fission burn 10`, `ME Base craft minecraft:torch 64`, `ME Base chest south`, `Primus set fuelFromChest off`. `key=value` works too, and a JSON message like `{"target":4,"command":"burn","value":10}` is sent as it is.
+- `diag` collects the diagnostics of all devices (like Remote > A > Upload diagnostics) and posts them as a file `diag.txt`. It waits up to 150 seconds for mining turtles.
+- `update` updates the gateway, then every device with an older version.
+- `alerts on|off`.
+
+Alarms go out when a reactor turns red (SCRAM, priority 5), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactor 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
+
+ntfy.sh allows 250 messages a day for each IP address, and all computers on the server share one. The gateway counts what it sends and keeps the last 30 for answers and reactor alarms. The count is on its screen and at the end of `list`.
 
 ## Updates
 

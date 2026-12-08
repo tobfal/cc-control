@@ -11,7 +11,8 @@ ComputerCraft (CC:Tweaked) programs for Tobi's All The Mods 10 server (Minecraft
 - `reactordisplay.lua`: advanced-monitor display for one reactor (panels, graphs, events).
 - `mebridge.lua`: backend for an Advanced Peripherals ME Bridge on the AE2 network (own computer, ender modem). Capabilities in the `CAPS` list (storage, watched items with rates, stock keeping via autocrafting, turtle ender chest import and fuel refill, with the chest directly next to the bridge (addressed by direction, fuel kept in the first slots) or on the wired network, most stored items); supports both the new and the legacy ME Bridge method names. Event log `/me.log`, watched items and stock rules in the setting `me.items`.
 - `medisplay.lua`: advanced-monitor display for one ME bridge (energy, storage, turtle chest, graphs, watched and most stored items).
-- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay|mebridge|medisplay]`. No argument installs the turtle files (`config.files`).
+- `gateway.lua`: web gateway, keeps a websocket to an ntfy.sh topic, runs text commands (`list`, `status`, `raw`, `diag`, `update`, `<device> <command> [args]`) over rednet and posts answers and alarms back. Answers itself on the `display` protocol with program `gateway`.
+- `install.lua`: `wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 [remote|dashboard|reactor|reactordisplay|mebridge|medisplay|gateway]`. No argument installs the turtle files (`config.files`).
 - `config.lua`: defaults, file lists and `config.version`.
 
 README.md documents behaviour, settings, protocols and commands in detail. Keep it in sync with every change.
@@ -23,7 +24,7 @@ Rednet protocols, each suffixed with `:<group>` when the setting `strip.group` i
 - `stripminer`: turtles and the dashboard.
 - `reactor`: reactor computers. Status broadcast every 0.5 s and right after each command.
 - `me`: ME bridge computers. Status broadcast every 5 s and right after each command.
-- `display`: dashboard and reactor display answer `status`, `update`, `reboot`, `name` here and announce themselves every 60 s.
+- `display`: dashboard, displays and the web gateway answer `status`, `update`, `reboot`, `name` here and announce themselves every 60 s.
 
 Commands are `{ type = "command", command, target, seq, ... }`. Devices answer with `{ type = "ack", ok }` and then `{ type = "result", ok, message }`; `seq` deduplicates resends. A `status` request without `seq` is answered with a status message only.
 
@@ -41,6 +42,10 @@ Every change that devices should pick up needs `config.version` in `config.lua` 
 - Mekanism peripheral calls run on the server main thread and each one waits for a tick; read many values in parallel (`parallel.waitForAll`), as `reactor.lua` does.
 - Energy from Mekanism is converted with `mekanismEnergyHelper.joulesToFE` when that exists; otherwise values are already FE.
 - In ATM10, Mekanism is rebalanced: the fission reactor heats 50,000 mB sodium and gives 5,000 mB steam per mB of fuel (a quarter of the Mekanism wiki values).
+
+## Web gateway for Claude
+
+The gateway topic is a secret and must never be committed or written into a paste. Keep it in the git-ignored file `.gateway-topic` in the repository root (ask Tobi if it is missing). Send a command with `curl -s -d "list" "https://ntfy.sh/$(cat .gateway-topic)"`, then read the answers with `curl -s "https://ntfy.sh/$(cat .gateway-topic)/json?poll=1&since=2m"` (one JSON object per line, answers have the tag `gateway`, files like `diag.txt` come as `attachment.url`). Every message counts against the server's 250 a day, so do not poll the devices in loops.
 
 ## Talking to Tobi
 
