@@ -684,7 +684,7 @@ local HELP = table.concat({
     "<device> <command> [args]: device is a name or #id",
     "diag: diagnostics of all devices as file, log: gateway log as file",
     "update: update outdated devices",
-    "alerts on|off",
+    "alerts on|off, alerts test: sends a test alarm",
     "Turtle: start, resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
     "Reactor: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
@@ -749,6 +749,10 @@ local function runText(text)
         return updateAll(answer)
     end
     if first == "alerts" then
+        if rest == "test" then
+            publish("Test alarm from the gateway, alarms reach you.", "Alert test", 5)
+            return answer("test alarm sent with priority 5")
+        end
         if rest == "on" or rest == "off" then
             settings.set(PREFIX .. "alerts", rest == "on")
             settings.save()

@@ -262,7 +262,7 @@ Commands:
 - `diag` collects the diagnostics of all devices (like Remote > A > Upload diagnostics) and posts them as a file `diag.txt`. It waits up to 150 seconds for mining turtles.
 - `update` updates the gateway, then every device with an older version.
 - `log` sends the gateway log `/gateway.log` as a file. It records start, connections, every command with the first line of its answer, sent messages and errors, and moves to `/gateway.log.old` at 60 kB. If the gateway crashes it logs the error and restarts after 10 seconds.
-- `alerts on|off`.
+- `alerts on|off`, `alerts test` sends a test alarm with priority 5 the same way real alarms go out.
 
 Alarms go out when a reactor turns red (SCRAM, priority 5), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactor 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
 
