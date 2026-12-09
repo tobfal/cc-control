@@ -18,6 +18,8 @@ local DATA_SECONDS = 10
 local UPLOAD_DATA = 160000
 local MAX_INJECTION = 98
 local EXTERNAL_GRACE = 3
+local FIRE_SECONDS = 10
+local SIDES = { top = true, bottom = true, left = true, right = true, front = true, back = true }
 
 local DEFAULTS = {
     minFuel = 0.1,
@@ -131,6 +133,8 @@ local function findDevices()
     lastScan = os.clock()
     devices.fusion = peripheral.find("fusionReactorLogicAdapter") or peripheral.find("fusionReactorPort")
     devices.turbine = peripheral.find("turbineValve")
+    devices.laser = peripheral.find("laserAmplifier")
+    devices.relay = peripheral.find("redstone_relay")
 end
 
 local function invoke(device, method, ...)
@@ -192,6 +196,11 @@ local FIELDS = {
     { "turbine", "stored", "getEnergy", toFE },
     { "turbine", "flow", "getFlowRate" },
     { "turbine", "steam", "getSteamFilledPercentage" },
+    { "laser", "energy", "getEnergy", toFE },
+    { "laser", "maxEnergy", "getMaxEnergy", toFE },
+    { "laser", "filled", "getEnergyFilledPercentage" },
+    { "laser", "minThreshold", "getMinThreshold", toFE },
+    { "laser", "redstone", "getRedstoneMode" },
 }
 
 local data
@@ -199,7 +208,7 @@ local cooled = false
 
 local function sample()
     local started = os.epoch("utc")
-    local result = { fusion = {}, turbine = {} }
+    local result = { fusion = {}, turbine = {}, laser = {} }
     local tasks = {}
     for i, field in ipairs(FIELDS) do
         local group, key, method, convert, arg = field[1], field[2], field[3], field[4], field[5]
@@ -221,6 +230,7 @@ local function sample()
     f.cooled = (type(f.water) == "number" and f.water > 0) or (type(f.steam) == "number" and f.steam > 0)
     cooled = f.cooled
     t.online = t.production ~= nil
+    result.laser.online = result.laser.filled ~= nil or result.laser.energy ~= nil
     result.sampleMs = os.epoch("utc") - started
     return result
 end
@@ -298,11 +308,13 @@ local function detailOf()
         return nil
     end
     if (f.injection or 0) <= 0 then return target > 0 and ("start sets injection %d"):format(target) or "set an injection rate" end
-    return ("plasma %s, ignite with the laser above %s"):format(kelvin(f.plasma), kelvin(f.ignition))
+    local laser = data.laser.online and (", laser " .. pct(data.laser.filled)) or ""
+    if not f.hohlraum then return "put a filled hohlraum in the reactor, then fire the laser" .. laser end
+    return ("plasma %s, ignite with the laser above %s%s"):format(kelvin(f.plasma), kelvin(f.ignition), laser)
 end
 
 local function tick()
-    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.fusion.online) then findDevices() end
+    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.fusion.online and data.laser.online) then findDevices() end
     data = sample()
     local f = data.fusion
     if not f.online then return end
@@ -436,7 +448,7 @@ end
 local function valueLines()
     if not data then return { "no data yet" } end
     local lines = {}
-    for _, group in ipairs({ "fusion", "turbine" }) do
+    for _, group in ipairs({ "fusion", "turbine", "laser" }) do
         local keys = {}
         for key in pairs(data[group]) do keys[#keys + 1] = key end
         table.sort(keys)
@@ -454,7 +466,9 @@ local function controlLines()
         ("state %s, detail %s"):format(state, tostring(data and detailOf())),
         ("target %d, stopped %s, throttled %s, lost %s, fuel low %s, water cooled %s"):format(target, tostring(stopped), tostring(throttled),
             tostring(lost), tostring(fuelLow), tostring(cooled)),
-        ("devices fusion=%s turbine=%s, modem %s"):format(tostring(devices.fusion ~= nil), tostring(devices.turbine ~= nil), tostring(modemSide)),
+        ("devices fusion=%s turbine=%s laser=%s relay=%s, modem %s, laser side %s"):format(tostring(devices.fusion ~= nil), tostring(devices.turbine ~= nil),
+            tostring(devices.laser and peripheral.getName(devices.laser)), tostring(devices.relay and peripheral.getName(devices.relay)), tostring(modemSide),
+            tostring(settings.get(PREFIX .. "laserSide"))),
         "last error " .. tostring(lastError),
     }
 end
@@ -534,6 +548,57 @@ local function applySetting(key, value)
     return true, text
 end
 
+local function laserSignal(on)
+    local name = devices.laser and peripheral.getName(devices.laser)
+    local side = settings.get(PREFIX .. "laserSide")
+    if name and SIDES[name] and redstone then
+        redstone.setOutput(name, on)
+        return true
+    end
+    if devices.relay then
+        if SIDES[side] then
+            devices.relay.setOutput(side, on)
+        else
+            for each in pairs(SIDES) do devices.relay.setOutput(each, on) end
+        end
+        return true
+    end
+    if SIDES[side] and redstone then
+        redstone.setOutput(side, on)
+        return true
+    end
+    return false, "no redstone path to the laser, put the computer next to it or add a redstone relay"
+end
+
+local function commandLaser(who, force)
+    if not devices.laser then return false, "no laser amplifier connected" end
+    if not (data and data.fusion.online) then return false, "reactor not found" end
+    if data.fusion.ignited then return false, "already ignited" end
+    if not force and not data.fusion.hohlraum then return false, "no hohlraum in the reactor, put a filled one in (laser force fires anyway)" end
+    local mode = data.laser.redstone
+    if type(mode) == "string" and mode ~= "HIGH" then
+        local ok = invoke(devices.laser, "setRedstoneMode", "HIGH")
+        if not ok then return false, "set the redstone control of the laser to high in its GUI" end
+        addEvent("laser redstone control set to high", colors.lightBlue)
+    end
+    local ready, why = laserSignal(true)
+    if not ready then return false, why end
+    addEvent(("laser fired by %s, laser %s"):format(who, pct(data.laser.filled)), colors.yellow)
+    local started = os.clock()
+    local ok, err = pcall(function()
+        while os.clock() - started < FIRE_SECONDS and not data.fusion.ignited do sleep(0.25) end
+    end)
+    laserSignal(false)
+    if not ok then error(err, 0) end
+    if data.fusion.ignited then
+        lost = false
+        return true, ("ignited, plasma %s"):format(kelvin(data.fusion.plasma))
+    end
+    local text = ("not ignited, plasma %s of %s, laser %s"):format(kelvin(data.fusion.plasma), kelvin(data.fusion.ignition), pct(data.laser.filled))
+    addEvent(text, colors.orange)
+    return false, text
+end
+
 local function commandInjection(value, who)
     value = tonumber(value)
     if not value or value < 0 then return false, "number expected" end
@@ -592,6 +657,7 @@ local function statusMessage()
         saveFuel = get("saveFuel"),
         fusion = data.fusion,
         turbine = data.turbine,
+        laser = data.laser,
         events = sent,
         sampleMs = data.sampleMs,
         time = os.epoch("utc"),
@@ -599,7 +665,7 @@ local function statusMessage()
 end
 
 local KNOWN = {
-    status = true, start = true, stop = true, injection = true, rate = true, burn = true, set = true,
+    status = true, start = true, stop = true, injection = true, rate = true, burn = true, set = true, laser = true, ignite = true,
     config = true, name = true, update = true, reboot = true, log = true, diag = true,
 }
 local handled = {}
@@ -634,6 +700,9 @@ local function handle(id, message)
         respond(id, command, commandStop(who))
     elseif command == "injection" or command == "rate" or command == "burn" then
         respond(id, command, commandInjection(message.value, who))
+    elseif command == "laser" or command == "ignite" then
+        local force = message.force == true or message.value == "force"
+        respond(id, command, commandLaser(who, force))
     elseif command == "set" then
         respond(id, command, applySetting(message.key, message.value))
     elseif command == "config" then
@@ -751,13 +820,20 @@ local function draw()
     else
         line(y + 3, "Turbine not connected", colors.gray)
     end
+    if data.laser.online then
+        line(y + 4, ("Laser %s (%s FE), fires from %s, redstone %s"):format(pct(data.laser.filled), short(data.laser.energy), short(data.laser.minThreshold),
+            tostring(data.laser.redstone)), colors.white)
+    else
+        line(y + 4, "Laser not connected", colors.gray)
+    end
+    y = y + 1
     line(y + 4, ("Save fuel %s at %s  read %dms"):format(get("saveFuel") and "on" or "off", pct(get("maxEnergy")), data.sampleMs or 0), colors.gray)
     local top = y + 6
     for i = 1, h - top do
         local event = events[i]
         if event then line(top + i - 1, event.t .. " " .. event.text, event.color) end
     end
-    line(h, "R rate S start X stop F save L limits P log N G U", colors.lightGray)
+    line(h, "R rate S start X stop I laser F save L P N G U", colors.lightGray)
 end
 
 local function ask(prompt, hint)
@@ -815,6 +891,13 @@ local function uiLoop()
                 commandStart("terminal")
             elseif key == "x" then
                 commandStop("terminal")
+            elseif key == "i" then
+                term.clear()
+                term.setCursorPos(1, 1)
+                print("Firing the laser...")
+                local ok, text = commandLaser("terminal")
+                print(text)
+                sleep(2)
             elseif key == "f" then
                 applySetting("saveFuel", not get("saveFuel"))
             elseif key == "l" then
@@ -856,6 +939,7 @@ local function uiLoop()
 end
 
 findDevices()
+pcall(laserSignal, false)
 data = sample()
 if data.fusion.online then
     lastIgnited = data.fusion.ignited
@@ -884,6 +968,7 @@ local function guarded(name, loop)
 end
 
 local ok, err = pcall(parallel.waitForAny, guarded("control", controlLoop), guarded("network", netLoop), guarded("screen", uiLoop))
+pcall(laserSignal, false)
 term.setBackgroundColor(colors.black)
 term.setTextColor(colors.white)
 term.clear()

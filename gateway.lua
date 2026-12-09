@@ -8,7 +8,7 @@ local KINDS = { "reactor", "fusion", "me", "turtle", "display" }
 local PREFIX = "gateway."
 local SERVER = "https://ntfy.sh"
 local OFFLINE = { turtle = 180, reactor = 30, fusion = 30, me = 60, display = 300 }
-local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30 }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30, laser = 20, ignite = 20 }
 local ALWAYS_WAIT = { log = true, ores = true, config = true, diag = true }
 local POSITIONAL = {
     set = { "key", "value" }, move = { "dir", "count" }, setpos = { "x", "y", "z", "facing" },
@@ -379,8 +379,9 @@ local function deviceLine(id)
         local fusion = type(status.fusion) == "table" and status.fusion or {}
         local turbine = type(status.turbine) == "table" and status.turbine or {}
         local power = turbine.online and turbine.production or fusion.production
-        return ("%s, injection %s, plasma %sK, fuel D %s T %s DT %s, %s FE/t"):format(head, short(fusion.injection), short(fusion.plasma),
-            pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel), short(power))
+        local laser = type(status.laser) == "table" and status.laser or {}
+        return ("%s, injection %s, plasma %sK, fuel D %s T %s DT %s, %s FE/t%s"):format(head, short(fusion.injection), short(fusion.plasma),
+            pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel), short(power), laser.online and (", laser " .. pct(laser.filled)) or "")
     elseif entry.kind == "me" then
         local storage = type(status.storage) == "table" and status.storage or {}
         local chest = type(status.chest) == "table" and status.chest or {}
@@ -445,6 +446,11 @@ local function detailText(id)
         lines[#lines + 1] = ("fuel deuterium %s, tritium %s, DT %s, hohlraum %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel),
             tostring(fusion.hohlraum or "none"))
         lines[#lines + 1] = ("production %s FE/t, energy %s (%s)"):format(short(fusion.production), pct(fusion.energy), short(fusion.stored))
+        local laser = type(status.laser) == "table" and status.laser or {}
+        if laser.online then
+            lines[#lines + 1] = ("laser %s (%s of %s FE), fires from %s FE, redstone control %s"):format(pct(laser.filled), short(laser.energy),
+                short(laser.maxEnergy), short(laser.minThreshold), tostring(laser.redstone))
+        end
         if turbine.online then
             lines[#lines + 1] = ("turbine %s of %s FE/t, energy %s, steam %s"):format(short(turbine.production), short(turbine.maxProduction),
                 pct(turbine.energy), pct(turbine.steam))
@@ -715,7 +721,7 @@ local HELP = table.concat({
     "alerts on|off, alerts test: sends a test alarm",
     "Turtle: start [aside=<n>] (n blocks to the right first, negative = left), resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
     "Fission: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
-    "Fusion: start, stop, injection <n> (even, 0 to 98), set <key> <value>, config, log, update, reboot",
+    "Fusion: start, stop, injection <n> (even, 0 to 98), laser [force] (fires until it is ignited), set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
     "Display: view turtles|fission|me, update, reboot, name <new>",
     "Args can also be key=value. JSON like {\"target\":4,\"command\":\"burn\",\"value\":10} is sent as it is.",

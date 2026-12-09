@@ -24,7 +24,7 @@ local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
 local ALWAYS_WAIT = { log = true, ores = true, config = true, diag = true }
-local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30 }
+local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30, laser = 20 }
 
 local PHASE_COLORS = {
     mining = colors.lime, idle = colors.lightGray, paused = colors.yellow, waiting = colors.orange,
@@ -847,7 +847,18 @@ local function fusionActions(id)
     local list = {}
     local function add(label, fn, color) list[#list + 1] = { label, fn, color } end
     local running = (fusion.injection or 0) > 0
+    local laser = status.laser or {}
     if not running then add("Start (injection " .. short(status.target) .. ")", simple("start"), colors.lime) end
+    if running and not fusion.ignited and laser.online then
+        add("Fire laser (" .. pct(laser.filled) .. ")", function()
+            if not fusion.hohlraum then
+                local answer = choose("No hohlraum", { "Back", "Fire anyway" }, { "The reactor has no hohlraum,", "so it will not ignite." })
+                if answer == 2 then startJob(id, "laser", { force = true }, "laser") end
+                return
+            end
+            startJob(id, "laser", nil, "laser")
+        end, colors.orange)
+    end
     add("Injection rate", fusionInjection)
     add("Save fuel: " .. (status.saveFuel and "on" or "off"), function()
         local value = not status.saveFuel
@@ -892,6 +903,10 @@ local function fusionMenu(id)
         lines[#lines + 1] = { ("Inject %s target %s min %s"):format(short(fusion.injection), short(status.target), short(fusion.minInjection)) }
         lines[#lines + 1] = { ("D %s T %s DT %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel)) }
         lines[#lines + 1] = { ("Prod %s FE/t Energy %s"):format(short(fusionPower(status)), pct(turbine.online and turbine.energy or fusion.energy)) }
+        local laser = status.laser or {}
+        if laser.online then
+            lines[#lines + 1] = { ("Laser %s Hohlraum %s"):format(pct(laser.filled), fusion.hohlraum and "yes" or "no"), fusion.hohlraum and nil or colors.orange }
+        end
         local job = activeJob(id)
         if job then
             lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
