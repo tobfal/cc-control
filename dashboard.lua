@@ -1,3 +1,8 @@
+local timeOk, timeConfig = pcall(dofile, "/config.lua")
+local function localDate(format)
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
+    return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
+end
 local VIEW_KEY = "turtles"
 local VIEW_NAMES = { turtles = true, reactor = true, me = true }
 local hostArgs = { ... }
@@ -94,6 +99,7 @@ local buttons = {}
 local blink = false
 
 local function localSeconds()
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.localSeconds) == "function" then return timeConfig.localSeconds() end
     return math.floor(os.epoch("local") / 1000)
 end
 

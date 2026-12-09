@@ -1,3 +1,8 @@
+local timeOk, timeConfig = pcall(dofile, "/config.lua")
+local function localDate(format)
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
+    return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
+end
 local BASE_PROTOCOL = "reactor"
 local PREFIX = "reactor."
 local TICK_SECONDS = 0.2
@@ -104,7 +109,7 @@ local events = {}
 local lastError
 
 local function stamp()
-    return os.date("!%H:%M", math.floor(os.epoch("local") / 1000))
+    return localDate("%H:%M")
 end
 
 local function writeLog(text)
@@ -114,7 +119,7 @@ local function writeLog(text)
     end
     local file = fs.open(LOG_FILE, "a")
     if not file then return end
-    file.writeLine(os.date("!%Y-%m-%d %H:%M:%S ", math.floor(os.epoch("local") / 1000)) .. text)
+    file.writeLine(localDate("%Y-%m-%d %H:%M:%S ") .. text)
     file.close()
 end
 
@@ -552,7 +557,7 @@ local function writeData()
         for _, column in ipairs(DATA_COLUMNS) do names[#names + 1] = column[1] end
         file.writeLine(table.concat(names, ","))
     end
-    local values = { os.date("!%Y-%m-%d %H:%M:%S", math.floor(os.epoch("local") / 1000)) }
+    local values = { localDate("%Y-%m-%d %H:%M:%S") }
     for _, column in ipairs(DATA_COLUMNS) do
         local value
         if column[1] == "mode" then

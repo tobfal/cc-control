@@ -3,7 +3,13 @@ local log = {}
 local PATH = "/miner.log"
 local MAX_SIZE = 96 * 1024
 
+local okConfig, config = pcall(dofile, "/config.lua")
+
 local function timestamp()
+    if okConfig and type(config) == "table" and type(config.date) == "function" then
+        local ok, value = pcall(config.date, "%H:%M:%S")
+        if ok and value then return value end
+    end
     if os.date then
         local ok, value = pcall(os.date, "%H:%M:%S")
         if ok and value then return value end

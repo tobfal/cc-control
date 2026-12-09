@@ -1,3 +1,8 @@
+local timeOk, timeConfig = pcall(dofile, "/config.lua")
+local function localDate(format)
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
+    return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
+end
 local VIEW_KEY = "me"
 local VIEW_NAMES = { turtles = true, reactor = true, me = true }
 local hostArgs = { ... }
@@ -381,7 +386,7 @@ local function drawHeader(id, entry, ids)
     fill(1, 1, mw, 1, colors.blue)
     local name = status.label or ("ME #" .. id)
     text(2, 1, name, colors.white, colors.blue)
-    local right = ("bridge v%s  display v%s  %s "):format(tostring(status.version or "?"), version, os.date("!%H:%M", math.floor(os.epoch("local") / 1000)))
+    local right = ("bridge v%s  display v%s  %s "):format(tostring(status.version or "?"), version, localDate("%H:%M"))
     text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
     viewButton(mw - #right - 9, 1, colors.blue)
     if #ids > 1 then

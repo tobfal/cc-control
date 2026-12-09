@@ -282,6 +282,8 @@ Code shared by all devices lives in `config.lua` (`config.update`, `config.selfU
 
 ## Logs and diagnostics
 
+All times on screens, in logs and in data files are Central European time with summer time switched automatically (last Sunday of March and October), because Minecraft servers usually run on UTC. Another zone is a fixed offset in hours in the setting `time.zone` on that computer, for example `set time.zone 0` for UTC.
+
 ### Collected diagnostics
 
 "Upload diagnostics" in the remote's "All devices" menu asks every device the remote knows for a diagnostics text (`diag` command), waits until all have answered (mining turtles answer at their next check-in, Backspace uploads what is there) and puts everything into one pastebin. The code is shown and kept under M.

@@ -1,3 +1,8 @@
+local timeOk, timeConfig = pcall(dofile, "/config.lua")
+local function localDate(format)
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
+    return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
+end
 local BASES = { turtle = "stripminer", reactor = "reactor", display = "display", me = "me" }
 local KINDS = { "reactor", "me", "turtle", "display" }
 local PREFIX = "gateway."
@@ -219,13 +224,13 @@ local function writeLog(text)
     end
     local file = fs.open(LOG_FILE, "a")
     if file then
-        file.writeLine(os.date("%Y-%m-%d %H:%M:%S ") .. tostring(text))
+        file.writeLine(localDate("%Y-%m-%d %H:%M:%S ") .. tostring(text))
         file.close()
     end
 end
 
 local function addLine(text)
-    table.insert(logLines, 1, os.date("%H:%M ") .. tostring(text))
+    table.insert(logLines, 1, localDate("%H:%M ") .. tostring(text))
     while #logLines > 100 do table.remove(logLines) end
     pcall(writeLog, text)
     os.queueEvent("gateway_redraw")
@@ -696,7 +701,7 @@ local function runText(text)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return end
     addLine("> " .. text)
-    recentCommands[#recentCommands + 1] = { t = os.date("!%H:%M", math.floor(os.epoch("local") / 1000)), text = text }
+    recentCommands[#recentCommands + 1] = { t = localDate("%H:%M"), text = text }
     while #recentCommands > 40 do table.remove(recentCommands, 1) end
     local function answer(body, title)
         addLine("< " .. tostring(body):match("^[^\n]*"))

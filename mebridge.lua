@@ -1,3 +1,8 @@
+local timeOk, timeConfig = pcall(dofile, "/config.lua")
+local function localDate(format)
+    if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
+    return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
+end
 local BASE_PROTOCOL = "me"
 local PREFIX = "me."
 local STATUS_SECONDS = 5
@@ -53,7 +58,7 @@ local events = {}
 local lastError
 
 local function stamp()
-    return os.date("!%H:%M", math.floor(os.epoch("local") / 1000))
+    return localDate("%H:%M")
 end
 
 local function writeLog(text)
@@ -63,7 +68,7 @@ local function writeLog(text)
     end
     local file = fs.open(LOG_FILE, "a")
     if not file then return end
-    file.writeLine(os.date("!%Y-%m-%d %H:%M:%S ", math.floor(os.epoch("local") / 1000)) .. text)
+    file.writeLine(localDate("%Y-%m-%d %H:%M:%S ") .. text)
     file.close()
 end
 

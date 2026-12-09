@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.24.0"
+config.version = "1.25.0"
 
 config.defaults = {
     branches = 10,
@@ -192,6 +192,38 @@ function config.selfUpdate(program, force)
     local changed, info = config.update(program, force)
     if not changed then return nil, info end
     return #changed > 0, info
+end
+
+local function epochDay(year, month, day)
+    if month <= 2 then year = year - 1 end
+    local era = math.floor(year / 400)
+    local yoe = year - era * 400
+    local doy = math.floor((153 * (month + (month > 2 and -3 or 9)) + 2) / 5) + day - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+local function lastSundayAt1(year, month)
+    local last = epochDay(year, month + 1, 1) - 1
+    return (last - (last + 4) % 7) * 86400 + 3600
+end
+
+function config.zoneOffset(utc)
+    utc = utc or math.floor(os.epoch("utc") / 1000)
+    local zone = settings.get("time.zone")
+    if type(zone) == "number" then return math.floor(zone * 3600) end
+    local year = tonumber(os.date("!%Y", utc))
+    if utc >= lastSundayAt1(year, 3) and utc < lastSundayAt1(year, 10) then return 7200 end
+    return 3600
+end
+
+function config.localSeconds()
+    local utc = math.floor(os.epoch("utc") / 1000)
+    return utc + config.zoneOffset(utc)
+end
+
+function config.date(format)
+    return os.date("!" .. format, config.localSeconds())
 end
 
 function config.serialize(value)

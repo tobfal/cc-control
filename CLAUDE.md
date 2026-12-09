@@ -43,6 +43,7 @@ Every change that devices should pick up needs `config.version` in `config.lua` 
 - A loop that drives itself with `os.startTimer` loses its timer when the same coroutine blocks in `http.get`, `sleep` or `read` (they discard other events). Run periodic work from its own coroutine that queues an event, as `gateway.lua` does with `gateway_tick`.
 - Mekanism peripheral calls run on the server main thread and each one waits for a tick; read many values in parallel (`parallel.waitForAll`), as `reactor.lua` does.
 - Energy from Mekanism is converted with `mekanismEnergyHelper.joulesToFE` when that exists; otherwise values are already FE.
+- The server clock is UTC. Show and log times with `config.date(format)` / `config.localSeconds()` (Central European time with automatic summer time, or the fixed offset in the setting `time.zone`); programs keep a fallback for an old `config.lua`.
 - In ATM10, Mekanism is rebalanced: the fission reactor heats 50,000 mB sodium and gives 5,000 mB steam per mB of fuel (a quarter of the Mekanism wiki values).
 
 ## Web gateway for Claude

@@ -216,7 +216,7 @@ local function finish(job, ok, text, data)
     if job.silent then return end
     results[job.id] = { ok = ok, text = job.label .. ": " .. job.result, t = os.clock() }
     local text = nameOf(job.id) .. " " .. job.label .. ": " .. job.result
-    table.insert(messages, 1, { ok = ok, text = text, time = os.date("%H:%M") })
+    table.insert(messages, 1, { ok = ok, text = text, time = (config and type(config.date) == "function") and config.date("%H:%M") or os.date("%H:%M") })
     while #messages > 40 do table.remove(messages) end
     local burst = (toast and os.clock() - toast.t < 10) and (toast.burst or 1) + 1 or 1
     toast = { ok = ok, text = text, t = os.clock(), burst = burst }
@@ -1344,7 +1344,7 @@ function collectDiag()
     end
     local ok, code = config.pasteText(table.concat(parts, "\n\n"), "diag")
     local text = ok and ("Diagnostics uploaded, pastebin code " .. code) or ("Diagnostics failed: " .. tostring(code))
-    table.insert(messages, 1, { ok = ok, text = text, time = os.date("%H:%M") })
+    table.insert(messages, 1, { ok = ok, text = text, time = (config and type(config.date) == "function") and config.date("%H:%M") or os.date("%H:%M") })
     while #messages > 40 do table.remove(messages) end
     notify(text)
 end
