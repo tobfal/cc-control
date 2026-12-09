@@ -692,7 +692,9 @@ local function diagText()
         { DATA_FILE .. " (end, every " .. DATA_SECONDS .. "s)", function()
             local header = readFile(DATA_FILE)
             header = header and header:match("^[^\n]+") or ""
-            return header .. "\n" .. (config.fileTail(DATA_FILE, 6000) or "")
+            local tail = config.fileTail(DATA_FILE, 6000) or ""
+            if header ~= "" and tail:sub(1, #header) == header then return tail end
+            return header .. "\n" .. tail
         end },
     })
 end
