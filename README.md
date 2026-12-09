@@ -41,7 +41,7 @@ The turtle downloads all files, reboots and opens the menu. "Check items" in the
 - `idle.lua` answers remote commands while the turtle is idle in its menu
 - `pos.lua` keeps track of the turtle's world position and facing
 - `remote.lua` the remote control for a pocket computer or computer (not installed on turtles)
-- `reactor.lua` the reactor controller (not installed on turtles)
+- `fission.lua` the fission reactor controller and `fusion.lua` the fusion reactor controller (not installed on turtles)
 - `display.lua` with `dashboard.lua`, `reactordisplay.lua` and `medisplay.lua` the monitor display and its three views (not installed on turtles)
 - `diag.lua` tests the geo scanner and equipment and writes `/diag.log` ("Diagnostics" in the menu)
 
@@ -120,12 +120,12 @@ wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=
 
 A summary bar shows how many turtles are in each state plus total ores per minute and ores. Each turtle has a card with its name, state, target ores, position, fuel bar, ores, ores per minute, scans, unloads, moves, version, runtime and last report, plus ores/min and fuel graphs when there is room. The fuel line shows the estimated time until the tank is empty, from the fuel used minus fuel gained over the last 30 minutes ("stable" when the turtle refuels itself faster than it burns). Ores today and in total are added up by the dashboard, so they survive turtle restarts, resumes and updates. The bottom line is an event ticker with the newest events first: state changes (mining, chest full, low fuel, no signal, idle and so on), new turtles, updates and target changes. Problems take over the card header and blink: chest full, out of fuel, low fuel (under 2000), no chest, and no signal for 3 minutes. Tap a card to open the detail view with all values, the items it mined today and in total (counted when unloaded into the ender chest, trash excluded, targets in green), a chart of the ores the turtle has seen in its scans (targets in green, fetched with the read-only `ores` query) graphs for ores per minute (averaged over 5 minutes), fuel and distance, and a bar chart of ores per day for the last 7 days. The dashboard only displays; control the turtles with the remote. History is sampled every 20 seconds while a turtle mines, kept for 3 hours and saved to /dashboard.dat every minute. Graphs use the 2x3 pixel characters of CC. The dashboard updates itself on start and every 30 minutes. Keys on the computer: Q quits, U updates now, G changes the group.
 
-## Reactor control
+## Fission control
 
 A computer next to the reactor watches and controls a Mekanism fission reactor, its thermoelectric boiler and industrial turbine. Put a wired modem on the reactor (Logic Adapter or a port), on a boiler valve and on a turbine valve, connect them to the computer with networking cable and right-click every modem once so it turns red. `peripherals` should then list `fissionReactorLogicAdapter_0`, `boilerValve_0` and `turbineValve_0`. Add a wireless or ender modem so the remote and the display can reach it. Then run:
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 reactor
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 fission
 ```
 
 It asks for the group on first start (the same group as your remote and display).
@@ -164,11 +164,11 @@ The turbine has no method for its output, so the computer works it out: usage = 
 
 ### Computer keys
 
-S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update, Ctrl+T end the program (SCRAMs the reactor). The screen shows the state, all values and the last events, which are also written to `/reactor.log`.
+S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update, Ctrl+T end the program (SCRAMs the reactor). The screen shows the state, all values and the last events, which are also written to `/fission.log`.
 
 ### Logs
 
-Events go to `/reactor.log`, and every 10 seconds a line with all values (mode, temperatures, burn rate, fill levels, boil rate, production, usage, energy, read time and SCRAM reason) goes to `/reactor_data.csv`, a few hours per file before it moves to `.old`. "Upload log" in the reactor's remote menu, or P on the computer, puts the settings, the current values, both event logs and the newest part of the data log on pastebin and shows the code (also under M in the remote).
+Events go to `/fission.log`, and every 10 seconds a line with all values (mode, temperatures, burn rate, fill levels, boil rate, production, usage, energy, read time and SCRAM reason) goes to `/fission_data.csv`, a few hours per file before it moves to `.old`. "Upload log" in the reactor's remote menu, or P on the computer, puts the settings, the current values, both event logs and the newest part of the data log on pastebin and shows the code (also under M in the remote).
 
 ### Remote
 
@@ -176,16 +176,34 @@ Reactors show up at the top of the remote's list, displays at the bottom with th
 
 Reactors in the list show state, temperature, burn rate, turbine energy and production. The reactor menu has start, SCRAM / stop, burn rate, auto restart, safety limits, events, rename, update and reboot.
 
-Reactors use the rednet protocol `reactor` (or `reactor:<group>`). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every half second and right after every command. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`, `log`, `diag`.
+Fission reactors use the rednet protocol `reactor` (or `reactor:<group>`, the name stayed so old and new devices keep talking). They broadcast `{ type = "status", kind = "reactor", state, detail, mode, reactor, boiler, turbine, events, ... }` every half second and right after every command. Commands use the same format as for turtles: `status`, `start`, `stop` (alias `scram`), `burn` (`value`), `set` (`key`, `value`), `config`, `name` (`value`), `update`, `reboot`, `log`, `diag`.
 
-Energy values are shown in FE. If they are 2.5 times off compared to the turbine GUI, the conversion in `toFE` in `reactor.lua` needs adjusting.
+Energy values are shown in FE. If they are 2.5 times off compared to the turbine GUI, the conversion in `toFE` in `fission.lua` needs adjusting.
 
-## Reactor display
+The program was called `reactor.lua` before 1.27.0. An old reactor computer updates itself into `fission.lua`: the small `reactor.lua` that comes with the update points `/startup.lua` to `fission` and starts it, `fission.lua` then deletes it and renames `/reactor.log` and `/reactor_data.csv`. `install.lua reactor` still works and installs `fission`.
 
-The reactor view of the [display](#display) shows one reactor in big (5x3 monitor or bigger is best):
+## Fusion control
+
+A computer next to a Mekanism fusion reactor watches it and sets its injection rate. Put it against the Reactor Logic Adapter or a Reactor Port, or connect one of them with a wired modem; a turbine valve on the same wired network is shown too (for a water cooled reactor). Add a wireless or ender modem for the remote and the gateway. Then run:
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display reactor
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 fusion
+```
+
+The program reads plasma and case temperature, ignition temperature, injection rate and the minimum rate that keeps the reaction going, deuterium, tritium and D-T fuel, water and steam, energy buffer, production and the hohlraum. A computer cannot ignite the reactor, that still needs the laser. States: `RUNNING`, `NOT IGNITED` (injection set, waiting for the laser), `STOPPED` (injection 0), `LOW FUEL` (D-T fuel below "Warn at fuel", default 10 %, and deuterium or tritium too, so a reactor fed with D-T fuel directly does not count as low), `SAVING FUEL` and `IGNITION LOST` (it burned and went out while the injection was still on, red, raises a gateway alarm).
+
+"Save fuel when full" (off by default) lowers the injection to the minimum rate plus 2 when the energy (of the turbine if one is connected, else of the reactor) reaches "Save fuel at energy" (95 %) and goes back to the full rate below "Full rate again at" (50 %). `stop` sets the injection to 0 and remembers the rate, `start` sets it again; without injection the plasma cools down and the reactor has to be ignited with the laser again. A rate changed in the reactor GUI is taken over as the new rate. Injection rates are even numbers from 0 to 98, odd values are rounded up.
+
+Keys on the computer: R injection rate, S start, X stop, F save fuel on/off, L limits, P upload log, N name, G group, U update. Events go to `/fusion.log`, every 10 seconds a line with all values to `/fusion_data.csv`. Ending the program leaves the injection rate as it is.
+
+Fusion reactors use the rednet protocol `fusion` (or `fusion:<group>`) and broadcast `{ type = "status", kind = "fusion", state, detail, target, stopped, throttled, saveFuel, fusion, turbine, events, ... }` every second and right after every command. Commands: `status`, `start`, `stop`, `injection` (`value`, aliases `rate` and `burn`), `set` (`key`, `value`), `config`, `name`, `update`, `reboot`, `log`, `diag`. In the remote they are listed under Reactors next to the fission reactor, with start or stop, injection rate, save fuel, limits, events, log, rename, update and reboot.
+
+## Fission display
+
+The fission view of the [display](#display) shows one reactor in big (5x3 monitor or bigger is best):
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display fission
 ```
 
 The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
@@ -235,10 +253,10 @@ The top shows the state, below are panels for energy (stored, input, usage, net,
 
 ## Display
 
-One program for every monitor computer (advanced monitor plus wireless or ender modem). It shows one of three views: `turtles` (the [dashboard](#dashboard)), `reactor` ([reactor display](#reactor-display)) or `me` ([ME display](#me-display)). The view is kept in the setting `display.view` and survives restarts. To change it, tap `[ View ]` in the title line of the monitor (or press V on the computer) and tap one of the three boxes, or press 1, 2 or 3; without a choice the old view comes back after 60 seconds. The remote ("Show" in the display menu) and the web gateway (`<display> view reactor`) change it as well. Only the chosen view runs, so a display costs the same as before and adds no load on reactors or ME bridges, which broadcast their status anyway.
+One program for every monitor computer (advanced monitor plus wireless or ender modem). It shows one of three views: `turtles` (the [dashboard](#dashboard)), `fission` ([fission display](#fission-display), `reactor` still works as a name) or `me` ([ME display](#me-display)). The view is kept in the setting `display.view` and survives restarts. To change it, tap `[ View ]` in the title line of the monitor (or press V on the computer) and tap one of the three boxes, or press 1, 2 or 3; without a choice the old view comes back after 60 seconds. The remote ("Show" in the display menu) and the web gateway (`<display> view fission`) change it as well. Only the chosen view runs, so a display costs the same as before and adds no load on reactors or ME bridges, which broadcast their status anyway.
 
 ```
-wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display [turtles|reactor|me]
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display [turtles|fission|me]
 ```
 
 Installing `dashboard`, `reactordisplay` or `medisplay` installs the display with that view. Computers that still run one of the old programs switch to the display on their next update on their own: they keep their view and their startup file is changed to `display`. Displays answer `status` with program `display` and their `view`, and know the command `view` with `value` turtles, reactor or me.
@@ -256,7 +274,7 @@ On the first start it makes up a random topic like `cc-k3x9...` and shows it wit
 Commands:
 
 - `help` lists everything below.
-- `list` gives one line per device: state, fuel, ores and position for turtles, burn rate, temperature, damage, turbine energy and production for reactors, storage and turtle chest for ME bridges. `*` marks devices with an older version.
+- `list` gives one line per device: state, fuel, ores and position for turtles, burn rate, temperature, damage, turbine energy and production for fission reactors, injection, plasma temperature, fuel and production for fusion reactors, storage and turtle chest for ME bridges. `*` marks devices with an older version.
 - `status <device>` gives the details, `raw <device>` the full status as a file.
 - `<device> <command> [args]` sends a command. The device is its name (case does not matter, spaces are fine) or `#id`. Arguments follow the remote: `Primus move up 3`, `Base Fission burn 10`, `ME Base craft minecraft:torch 64`, `ME Base chest south`, `Primus set fuelFromChest off`, `Secundus start aside=17` (an idle turtle first moves 17 blocks to its right, negative = left, then starts a new run there, for a line next to an old one). `key=value` works too, and a JSON message like `{"target":4,"command":"burn","value":10}` is sent as it is.
 - `diag` collects the diagnostics of all devices (like Remote > A > Upload diagnostics) and posts them as a file `diag.txt`. It waits up to 150 seconds for mining turtles.
@@ -264,7 +282,7 @@ Commands:
 - `log` sends the gateway log `/gateway.log` as a file. It records start, connections, every command with the first line of its answer, sent messages and errors, and moves to `/gateway.log.old` at 60 kB. If the gateway crashes it logs the error and restarts after 10 seconds.
 - `alerts on|off`, `alerts test` sends a test alarm with priority 5 the same way real alarms go out.
 
-Alarms go out when a reactor turns red (SCRAM, priority 5), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactor 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
+Alarms go out when a fission reactor turns red (SCRAM, priority 5), a fusion reactor loses its ignition (priority 4) or runs low on fuel (priority 3), a turtle has a full chest or runs out of fuel, an ME bridge has a problem, or a device stops answering (reactors 30 s, ME bridge 60 s, mining turtle 3 min). Each alarm is sent once, and a short "fine again" follows when the problem has been gone for a minute. Alarms wait 30 seconds after the gateway starts.
 
 An advanced monitor next to the gateway computer (made for a column 1 block wide and 3 high at scale 0.5) shows the connection, version, messages sent today and whether alarms are on, then every device with its state in color (green fine, yellow idle or waiting, orange or red for the same problems that raise alarms, gray for displays and turtles that are off), and below the newest commands with their time. On a small monitor each device gets one line in its state color. The monitor is found on its own, also when it is added later.
 
@@ -291,7 +309,8 @@ All times on screens, in logs and in data files are Central European time with s
 Every device writes a common part from `config.diagText` in `config.lua`: computer kind (turtle, pocket, computer, advanced or basic), CC version, uptime, Minecraft day and time, real time, group, free disk space, equipped tools on turtles, every peripheral with its types (monitors with size in characters, text scale and advanced or basic, wired modems with every peripheral behind them, inventories with their size) and the files on the computer. Then each program adds its own part:
 
 - Turtles: full status, all settings, inventory, saved run, ores seen in scans and the end of `/miner.log`.
-- Reactor: mode, state, trip, missing devices, safety settings, all current values, the end of `/reactor.log` and of `/reactor_data.csv`.
+- Fission reactor: mode, state, trip, missing devices, safety settings, all current values, the end of `/fission.log` and of `/fission_data.csv`.
+- Fusion reactor: state, target and stopped rate, saving and fuel flags, settings, all current values, the end of `/fusion.log` and of `/fusion_data.csv`.
 - ME bridge: state, storage, watched and stocked items, the bridge's methods, the first item of the list, crafting CPUs and the end of `/me.log`.
 - Displays: monitor size and scale and every device they show with its last contact.
 

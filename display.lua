@@ -1,10 +1,15 @@
 local VIEWS = {
     { key = "turtles", file = "/dashboard.lua", label = "Turtles", hint = "mining turtles, ores, fuel" },
-    { key = "reactor", file = "/reactordisplay.lua", label = "Reactor", hint = "fission reactor, boiler, turbine" },
+    { key = "fission", file = "/reactordisplay.lua", label = "Fission", hint = "fission reactor, boiler, turbine" },
     { key = "me", file = "/medisplay.lua", label = "ME", hint = "ME storage, energy, turtle chest" },
 }
 local CHOOSE_SECONDS = 60
 local args = { ... }
+if args[1] == "reactor" then args[1] = "fission" end
+if settings.get("display.view") == "reactor" then
+    settings.set("display.view", "fission")
+    settings.save()
+end
 
 local function viewOf(key)
     for _, view in ipairs(VIEWS) do

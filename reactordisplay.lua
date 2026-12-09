@@ -3,8 +3,8 @@ local function localDate(format)
     if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
     return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
 end
-local VIEW_KEY = "reactor"
-local VIEW_NAMES = { turtles = true, reactor = true, me = true }
+local VIEW_KEY = "fission"
+local VIEW_NAMES = { turtles = true, fission = true, me = true }
 local hostArgs = { ... }
 local host = hostArgs[1] == "hosted" and type(displayHost) == "table" and displayHost or nil
 if not host and fs.exists("/display.lua") then
@@ -354,7 +354,7 @@ local function drawHeader(id, entry, ids)
     fill(1, 1, mw, 1, colors.blue)
     local name = status.label or ("Reactor #" .. id)
     text(2, 1, name, colors.white, colors.blue)
-    local right = ("reactor v%s  display v%s  %s "):format(tostring(status.version or "?"), version, localDate("%H:%M"))
+    local right = ("fission v%s  display v%s  %s "):format(tostring(status.version or "?"), version, localDate("%H:%M"))
     text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
     viewButton(mw - #right - 9, 1, colors.blue)
     if #ids > 1 then
@@ -398,7 +398,7 @@ local function draw()
     win.clear()
     local id = current()
     if not id then
-        text(2, 2, "Waiting for a reactor...", colors.lightGray)
+        text(2, 2, "Waiting for a fission reactor...", colors.lightGray)
         local group = settings.get("strip.group")
         text(2, 4, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
         text(2, 5, "Display v" .. version, colors.gray)
@@ -518,7 +518,8 @@ local function handleDisplay(id, message)
         os.reboot()
     elseif command == "view" then
         local value = tostring(message.value or ""):lower()
-        if not VIEW_NAMES[value] then return displayReply(id, command, false, "view is turtles, reactor or me") end
+        if value == "reactor" then value = "fission" end
+        if not VIEW_NAMES[value] then return displayReply(id, command, false, "view is turtles, fission or me") end
         if not host then return displayReply(id, command, false, "update the display first") end
         settings.set("display.view", value)
         settings.save()

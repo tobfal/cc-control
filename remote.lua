@@ -2,6 +2,7 @@ local BASE_PROTOCOL = "stripminer"
 local REACTOR_BASE = "reactor"
 local DISPLAY_BASE = "display"
 local ME_BASE = "me"
+local FUSION_BASE = "fusion"
 
 local function groupProtocol(base)
     local group = settings.get("strip.group")
@@ -13,11 +14,12 @@ local PROTOCOL = groupProtocol()
 local REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
 local DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
 local ME_PROTOCOL = groupProtocol(ME_BASE)
+local FUSION_PROTOCOL = groupProtocol(FUSION_BASE)
 local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
-local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "reactor display", medisplay = "ME display", gateway = "web gateway", display = "display" }
-local VIEW_LABELS = { turtles = "turtles", reactor = "reactor", me = "ME" }
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "fission display", medisplay = "ME display", gateway = "web gateway", display = "display" }
+local VIEW_LABELS = { turtles = "turtles", fission = "fission", reactor = "fission", me = "ME" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
 local LOW_FUEL = 2000
@@ -73,6 +75,7 @@ local accentBg = isColor and colors.blue or colors.white
 local accentFg = isColor and colors.white or colors.black
 local turtles = {}
 local reactors = {}
+local fusions = {}
 local displays = {}
 local storages = {}
 local jobs = {}
@@ -118,7 +121,7 @@ local function wrap(text, width)
 end
 
 local function nameOf(id)
-    local entry = turtles[id] or reactors[id] or displays[id] or storages[id]
+    local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id]
     return (entry and entry.status.label) or ("#" .. id)
 end
 
@@ -147,6 +150,21 @@ local function reactorState(entry)
     if tostring(status.state):find("^SCRAM") then return "scram", status.stateColor or colors.red end
     if status.mode == "auto" then return "waiting", colors.orange end
     return "stopped", colors.lightGray
+end
+
+local function fusionState(entry)
+    local quiet = os.clock() - entry.seen
+    if quiet > REACTOR_OFFLINE then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
+    local status = entry.status
+    local fusion = status.fusion or {}
+    if not fusion.online then return "not found", colors.gray end
+    local state = tostring(status.state or "?")
+    if state == "IGNITION LOST" then return "ignition lost", colors.red end
+    if state:find("^LOW FUEL") then return "low fuel", colors.orange end
+    if state == "SAVING FUEL" then return "saving fuel", colors.yellow end
+    if fusion.ignited then return "running", colors.lime end
+    if (fusion.injection or 0) <= 0 then return "stopped", colors.lightGray end
+    return "not ignited", colors.lightGray
 end
 
 local function versionParts(value)
@@ -199,6 +217,8 @@ local function remember(id, message, protocol)
         if message.kind == "reactor" then reactors[id] = { status = message, seen = os.clock() } end
     elseif protocol == DISPLAY_PROTOCOL then
         if message.kind == "display" then displays[id] = { status = message, seen = os.clock() } end
+    elseif protocol == FUSION_PROTOCOL then
+        if message.kind == "fusion" then fusions[id] = { status = message, seen = os.clock() } end
     elseif protocol == ME_PROTOCOL then
         if message.kind == "me" then storages[id] = { status = message, seen = os.clock() } end
     else
@@ -228,7 +248,7 @@ local function startJob(id, command, extra, label)
         command = command,
         label = label or command,
         message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
-        protocol = (reactors[id] and REACTOR_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or (storages[id] and ME_PROTOCOL) or PROTOCOL,
+        protocol = (reactors[id] and REACTOR_PROTOCOL) or (fusions[id] and FUSION_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or (storages[id] and ME_PROTOCOL) or PROTOCOL,
         state = "sending",
         started = os.clock(),
         deadline = os.clock() + 180,
@@ -248,7 +268,7 @@ local function onReply(sender, reply)
                 local mining = turtles[sender] and turtles[sender].status.phase ~= "idle"
                 if reply.ok == false then
                     local reason = mining and "not possible while mining, stop it first" or "turtle does not know it"
-                    if reactors[sender] then reason = "reactor does not know it, update it" end
+                    if reactors[sender] or fusions[sender] then reason = "reactor does not know it, update it" end
                     if displays[sender] then reason = "display does not know it" end
                     if storages[sender] then reason = "ME bridge does not know it, update it" end
                     finish(job, false, reason)
@@ -290,6 +310,7 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, REACTOR_PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, DISPLAY_PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, ME_PROTOCOL)
+    rednet.broadcast({ type = "command", command = "status" }, FUSION_PROTOCOL)
 end
 
 local tickTimer, lastTick, ticks = nil, -10, 0
@@ -302,7 +323,7 @@ local function ensureTimer()
 end
 
 local function handleEvent(event, a, b, c)
-    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL or c == ME_PROTOCOL) then
+    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL or c == ME_PROTOCOL or c == FUSION_PROTOCOL) then
         remember(a, b, c)
         onReply(a, b)
         return true
@@ -712,7 +733,7 @@ end
 local function reactorEvents(id)
     local offset = 0
     while true do
-        local entry = reactors[id] or storages[id]
+        local entry = reactors[id] or fusions[id] or storages[id]
         local list = entry and type(entry.status.events) == "table" and entry.status.events or {}
         local lines = {}
         for _, event in ipairs(list) do
@@ -773,7 +794,7 @@ end
 local function reactorMenu(id)
     local function info()
         local entry = reactors[id]
-        if not entry then return { "unknown reactor" } end
+        if not entry then return { "unknown fission reactor" } end
         local status = entry.status
         local reactor, boiler, turbine = status.reactor or {}, status.boiler or {}, status.turbine or {}
         local _, color = reactorState(entry)
@@ -812,6 +833,83 @@ local function reactorMenu(id)
     end
 end
 
+local function fusionInjection(id)
+    local status = fusions[id] and fusions[id].status or {}
+    local fusion = status.fusion or {}
+    local value = tonumber(ask("Injection rate", ("now %s, target %s, even 0 to 98"):format(short(fusion.injection), short(status.target))))
+    if not value then return notify("Number expected.") end
+    startJob(id, "injection", { value = value }, "injection " .. short(value))
+end
+
+local function fusionActions(id)
+    local status = fusions[id] and fusions[id].status or {}
+    local fusion = status.fusion or {}
+    local list = {}
+    local function add(label, fn, color) list[#list + 1] = { label, fn, color } end
+    if (fusion.injection or 0) > 0 then
+        add("Stop (injection 0)", simple("stop", "stop"), colors.red)
+    else
+        add("Start (injection " .. short(status.target) .. ")", simple("start"), colors.lime)
+    end
+    add("Injection rate", fusionInjection)
+    add("Save fuel: " .. (status.saveFuel and "on" or "off"), function()
+        local value = not status.saveFuel
+        startJob(id, "set", { key = "saveFuel", value = value }, "save fuel " .. (value and "on" or "off"))
+    end)
+    add("Limits", reactorSettings)
+    add("Events", reactorEvents)
+    add("Upload log", simple("log", "log"))
+    add("Rename", rename)
+    add(outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil)
+    add("Reboot", simple("reboot"))
+    return list
+end
+
+local function fusionPower(status)
+    local fusion, turbine = status.fusion or {}, status.turbine or {}
+    if turbine.online then return turbine.production end
+    return fusion.production
+end
+
+local function fusionMenu(id)
+    local function info()
+        local entry = fusions[id]
+        if not entry then return { "unknown fusion reactor" } end
+        local status = entry.status
+        local fusion, turbine = status.fusion or {}, status.turbine or {}
+        local _, color = fusionState(entry)
+        local state = os.clock() - entry.seen > REACTOR_OFFLINE and "no signal" or tostring(status.state or "?")
+        local lines = {}
+        for _, line in ipairs(wrap(state, w)) do lines[#lines + 1] = { line, color } end
+        if status.detail then
+            for _, line in ipairs(wrap(status.detail, w)) do lines[#lines + 1] = { line, colors.lightGray } end
+        end
+        lines[#lines + 1] = { ("Plasma %sK ign %sK"):format(short(fusion.plasma), short(fusion.ignition)) }
+        lines[#lines + 1] = { ("Inject %s target %s min %s"):format(short(fusion.injection), short(status.target), short(fusion.minInjection)) }
+        lines[#lines + 1] = { ("D %s T %s DT %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel)) }
+        lines[#lines + 1] = { ("Prod %s FE/t Energy %s"):format(short(fusionPower(status)), pct(turbine.online and turbine.energy or fusion.energy)) }
+        local job = activeJob(id)
+        if job then
+            lines[#lines + 1] = { ("%s: %s %ds"):format(job.label, job.state, math.floor(os.clock() - job.started)), colors.yellow }
+        elseif results[id] and os.clock() - results[id].t < 120 then
+            lines[#lines + 1] = { results[id].text, results[id].ok and colors.lime or colors.red }
+        end
+        return lines
+    end
+    while true do
+        local actions
+        local function options()
+            actions = fusionActions(id)
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
+        local choice = choose(nameOf(id), options, info)
+        if not choice then return end
+        if actions[choice] then actions[choice][2](id) end
+    end
+end
+
 local function problemRank(id)
     local entry = turtles[id]
     local status = entry.status
@@ -840,20 +938,23 @@ local function allMenu()
     local everything = {}
     for _, id in ipairs(turtleIds) do everything[#everything + 1] = id end
     for id in pairs(reactors) do everything[#everything + 1] = id end
+    for id in pairs(fusions) do everything[#everything + 1] = id end
     for id in pairs(displays) do everything[#everything + 1] = id end
     for id in pairs(storages) do everything[#everything + 1] = id end
     if #everything == 0 then return notify("Nothing found yet.") end
     local old = {}
     for _, id in ipairs(everything) do
-        local entry = turtles[id] or reactors[id] or displays[id] or storages[id]
+        local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id]
         if outdated(entry.status) then old[#old + 1] = id end
     end
     local logIds = {}
     for _, id in ipairs(turtleIds) do logIds[#logIds + 1] = id end
     local reactorCount, storageCount = 0, 0
-    for id in pairs(reactors) do
-        logIds[#logIds + 1] = id
-        reactorCount = reactorCount + 1
+    for _, group in ipairs({ reactors, fusions }) do
+        for id in pairs(group) do
+            logIds[#logIds + 1] = id
+            reactorCount = reactorCount + 1
+        end
     end
     for id in pairs(storages) do
         logIds[#logIds + 1] = id
@@ -917,6 +1018,8 @@ local function changeGroup(first)
     REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
     DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
     ME_PROTOCOL = groupProtocol(ME_BASE)
+    FUSION_PROTOCOL = groupProtocol(FUSION_BASE)
+    for id in pairs(fusions) do fusions[id] = nil end
     for id in pairs(turtles) do turtles[id] = nil end
     for id in pairs(reactors) do reactors[id] = nil end
     for id in pairs(displays) do displays[id] = nil end
@@ -1012,8 +1115,8 @@ local function displayMenu(id)
             }
             if status.program == "display" then
                 table.insert(actions, 1, { "Show", function(target)
-                    local options = { "Turtles", "Reactor", "ME" }
-                    local keys = { "turtles", "reactor", "me" }
+                    local options = { "Turtles", "Fission", "ME" }
+                    local keys = { "turtles", "fission", "me" }
                     local picked = choose("Show on " .. nameOf(target), options)
                     if picked then startJob(target, "view", { value = keys[picked] }, "show " .. keys[picked]) end
                 end })
@@ -1260,7 +1363,8 @@ local function meMenu(id)
 end
 
 local function deviceInfo(id)
-    if reactors[id] then return "reactor", reactors[id], reactorState(reactors[id]) end
+    if reactors[id] then return "fission", reactors[id], reactorState(reactors[id]) end
+    if fusions[id] then return "fusion", fusions[id], fusionState(fusions[id]) end
     if storages[id] then return "mebridge", storages[id], meState(storages[id]) end
     if displays[id] then return "display", displays[id], displayState(displays[id]) end
     return "turtle", turtles[id], stateOf(turtles[id])
@@ -1273,7 +1377,7 @@ end
 function collectDiag()
     if not (config and type(config.diagText) == "function" and type(config.pasteText) == "function") then return notify("Update the remote first (U).") end
     local ids = {}
-    for _, group in ipairs({ reactors, storages, turtles, displays }) do
+    for _, group in ipairs({ reactors, fusions, storages, turtles, displays }) do
         local list = {}
         for id in pairs(group) do list[#list + 1] = id end
         table.sort(list, function(x, y) return nameOf(x) < nameOf(y) end)
@@ -1352,6 +1456,8 @@ end
 local function openDevice(id)
     if reactors[id] then
         reactorMenu(id)
+    elseif fusions[id] then
+        fusionMenu(id)
     elseif displays[id] then
         displayMenu(id)
     elseif storages[id] then
@@ -1375,9 +1481,24 @@ local function drawReactorRow(id, row, bg, selectedRow)
     writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
 end
 
+local function drawFusionRow(id, row, bg, selectedRow)
+    local entry = fusions[id]
+    local status = entry.status
+    local fusion = status.fusion or {}
+    local state, color = fusionState(entry)
+    local name = nameOf(id) .. (outdated(status) and "*" or "")
+    writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
+    writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
+    local detail = (" %sK I%s DT%s %s"):format(short(fusion.plasma), short(fusion.injection), pct(fusion.dtFuel), short(fusionPower(status)))
+    local job = activeJob(id)
+    if job then detail = " " .. job.label .. "..." end
+    writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
+end
+
 local function reactorIds()
     local ids = {}
     for id in pairs(reactors) do ids[#ids + 1] = id end
+    for id in pairs(fusions) do ids[#ids + 1] = id end
     table.sort(ids, function(x, y) return nameOf(x) < nameOf(y) end)
     return ids
 end
@@ -1424,13 +1545,20 @@ end
 local CATEGORIES = {
     {
         title = "Reactors", ids = reactorIds,
-        state = function(id) return reactorState(reactors[id]) end,
+        state = function(id)
+            if fusions[id] then return fusionState(fusions[id]) end
+            return reactorState(reactors[id])
+        end,
         extra = function(ids)
             local production, usage = 0, 0
             for _, id in ipairs(ids) do
-                local turbine = reactors[id].status.turbine or {}
-                production = production + (turbine.production or 0)
-                usage = usage + (turbine.usage or 0)
+                if fusions[id] then
+                    production = production + (fusionPower(fusions[id].status) or 0)
+                else
+                    local turbine = reactors[id].status.turbine or {}
+                    production = production + (turbine.production or 0)
+                    usage = usage + (turbine.usage or 0)
+                end
             end
             local net = production - usage
             return ("%s/%s net %s%s FE/t"):format(short(production), short(usage), net >= 0 and "+" or "", short(net)),
@@ -1491,6 +1619,8 @@ local function drawList(ids, selected, title)
         end
         if reactors[id] then
             drawReactorRow(id, row, bg, i == selected)
+        elseif fusions[id] then
+            drawFusionRow(id, row, bg, i == selected)
         elseif displays[id] then
             drawDisplayRow(id, row, bg, i == selected)
         elseif storages[id] then

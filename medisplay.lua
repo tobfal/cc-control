@@ -4,7 +4,7 @@ local function localDate(format)
     return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
 end
 local VIEW_KEY = "me"
-local VIEW_NAMES = { turtles = true, reactor = true, me = true }
+local VIEW_NAMES = { turtles = true, fission = true, me = true }
 local hostArgs = { ... }
 local host = hostArgs[1] == "hosted" and type(displayHost) == "table" and displayHost or nil
 if not host and fs.exists("/display.lua") then
@@ -554,7 +554,8 @@ local function handleDisplay(id, message)
         os.reboot()
     elseif command == "view" then
         local value = tostring(message.value or ""):lower()
-        if not VIEW_NAMES[value] then return displayReply(id, command, false, "view is turtles, reactor or me") end
+        if value == "reactor" then value = "fission" end
+        if not VIEW_NAMES[value] then return displayReply(id, command, false, "view is turtles, fission or me") end
         if not host then return displayReply(id, command, false, "update the display first") end
         settings.set("display.view", value)
         settings.save()

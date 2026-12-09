@@ -3,11 +3,11 @@ local function localDate(format)
     if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
     return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
 end
-local BASES = { turtle = "stripminer", reactor = "reactor", display = "display", me = "me" }
-local KINDS = { "reactor", "me", "turtle", "display" }
+local BASES = { turtle = "stripminer", reactor = "reactor", fusion = "fusion", display = "display", me = "me" }
+local KINDS = { "reactor", "fusion", "me", "turtle", "display" }
 local PREFIX = "gateway."
 local SERVER = "https://ntfy.sh"
-local OFFLINE = { turtle = 180, reactor = 30, me = 60, display = 300 }
+local OFFLINE = { turtle = 180, reactor = 30, fusion = 30, me = 60, display = 300 }
 local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30 }
 local ALWAYS_WAIT = { log = true, ores = true, config = true, diag = true }
 local POSITIONAL = {
@@ -375,6 +375,12 @@ local function deviceLine(id)
         local turbine = type(status.turbine) == "table" and status.turbine or {}
         return ("%s, burn %s mB/t, %sK, damage %s%%, turbine %s, %s FE/t"):format(head, short(reactor.actual or reactor.burn), short(reactor.temp),
             short(reactor.damage), pct(turbine.energy), short(turbine.production))
+    elseif entry.kind == "fusion" then
+        local fusion = type(status.fusion) == "table" and status.fusion or {}
+        local turbine = type(status.turbine) == "table" and status.turbine or {}
+        local power = turbine.online and turbine.production or fusion.production
+        return ("%s, injection %s, plasma %sK, fuel D %s T %s DT %s, %s FE/t"):format(head, short(fusion.injection), short(fusion.plasma),
+            pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel), short(power))
     elseif entry.kind == "me" then
         local storage = type(status.storage) == "table" and status.storage or {}
         local chest = type(status.chest) == "table" and status.chest or {}
@@ -426,6 +432,23 @@ local function detailText(id)
         lines[#lines + 1] = ("boiler %s of %s mB/t, water %s, steam %s"):format(short(boiler.boil), short(boiler.maxBoil), pct(boiler.water), pct(boiler.steam))
         lines[#lines + 1] = ("turbine %s of %s FE/t, energy %s (%s), steam %s"):format(short(turbine.production), short(turbine.maxProduction),
             pct(turbine.energy), short(turbine.stored), pct(turbine.steam))
+        lines[#lines + 1] = "events:"
+        eventLines(status, lines, 8)
+    elseif entry.kind == "fusion" then
+        local fusion = type(status.fusion) == "table" and status.fusion or {}
+        local turbine = type(status.turbine) == "table" and status.turbine or {}
+        if status.detail then lines[#lines + 1] = tostring(status.detail) end
+        lines[#lines + 1] = ("injection %s (target %s, minimum %s), save fuel %s%s"):format(short(fusion.injection), short(status.target),
+            short(fusion.minInjection), status.saveFuel and "on" or "off", status.throttled and " (saving now)" or "")
+        lines[#lines + 1] = ("plasma %sK (ignition %sK, max %sK), case %sK, %s"):format(short(fusion.plasma), short(fusion.ignition),
+            short(fusion.maxPlasma), short(fusion.case), fusion.cooled and ("water cooled, water " .. pct(fusion.water) .. " steam " .. pct(fusion.steam)) or "air cooled")
+        lines[#lines + 1] = ("fuel deuterium %s, tritium %s, DT %s, hohlraum %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel),
+            tostring(fusion.hohlraum or "none"))
+        lines[#lines + 1] = ("production %s FE/t, energy %s (%s)"):format(short(fusion.production), pct(fusion.energy), short(fusion.stored))
+        if turbine.online then
+            lines[#lines + 1] = ("turbine %s of %s FE/t, energy %s, steam %s"):format(short(turbine.production), short(turbine.maxProduction),
+                pct(turbine.energy), pct(turbine.steam))
+        end
         lines[#lines + 1] = "events:"
         eventLines(status, lines, 8)
     elseif entry.kind == "me" then
@@ -691,9 +714,10 @@ local HELP = table.concat({
     "update: update outdated devices",
     "alerts on|off, alerts test: sends a test alarm",
     "Turtle: start [aside=<n>] (n blocks to the right first, negative = left), resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
-    "Reactor: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
+    "Fission: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
+    "Fusion: start, stop, injection <n> (even, 0 to 98), set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
-    "Display: view turtles|reactor|me, update, reboot, name <new>",
+    "Display: view turtles|fission|me, update, reboot, name <new>",
     "Args can also be key=value. JSON like {\"target\":4,\"command\":\"burn\",\"value\":10} is sent as it is.",
 }, "\n")
 
@@ -778,13 +802,16 @@ local function problemOf(id)
     if entry.kind == "display" then return nil end
     if quietOf(entry) > OFFLINE[entry.kind] then
         if entry.kind == "turtle" and (status.phase == "idle" or status.phase == "done") then return nil end
-        return "no signal", entry.kind == "reactor" and 4 or 3
+        return "no signal", (entry.kind == "reactor" or entry.kind == "fusion") and 4 or 3
     end
     if entry.kind == "turtle" then
         if status.phase == "chest_full" then return "chest full", 4 end
         if status.phase == "waiting" then return "out of fuel", 4 end
     elseif entry.kind == "reactor" then
         if status.stateColor == colors.red then return tostring(status.state), 5 end
+    elseif entry.kind == "fusion" then
+        if status.stateColor == colors.red then return tostring(status.state), 4 end
+        if status.stateColor == colors.orange then return tostring(status.state), 3 end
     elseif entry.kind == "me" then
         if status.stateColor == colors.red then return tostring(status.state), 4 end
         if status.stateColor == colors.orange then return tostring(status.state), 3 end
@@ -833,9 +860,14 @@ local function monitorState(id)
         local reactor = type(status.reactor) == "table" and status.reactor or {}
         local burn = tonumber(reactor.actual or reactor.burn) or 0
         if burn > 0 then text = text .. " " .. short(burn) end
+    elseif entry.kind == "fusion" then
+        local fusion = type(status.fusion) == "table" and status.fusion or {}
+        local injection = tonumber(fusion.injection) or 0
+        if injection > 0 then text = text .. " " .. short(injection) end
     end
     local color = colors.lime
     if status.stateColor == colors.orange or status.stateColor == colors.yellow then color = colors.yellow end
+    if status.stateColor == colors.lightGray or status.stateColor == colors.gray then color = colors.lightGray end
     if entry.kind == "turtle" and status.phase ~= "mining" and status.phase ~= "returning" then color = colors.yellow end
     return text, color
 end
