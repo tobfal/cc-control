@@ -346,12 +346,10 @@ local function drawTurbine(status, x, y, w, h)
     local t = status.turbine or {}
     panel(x, y, w, "TURBINE", t.online, colors.yellow)
     if not t.online then return end
-    local net = (t.production or 0) - (t.usage or 0)
     row(x, y + 2, w, "Production", short(t.production) .. " FE/t", colors.lime)
-    row(x, y + 3, w, "Usage", short(t.usage) .. " FE/t", colors.orange)
-    row(x, y + 4, w, "Net", (net >= 0 and "+" or "") .. short(net) .. " FE/t", net >= 0 and colors.lime or colors.red)
-    row(x, y + 5, w, "Flow", ("%s / %s"):format(short(t.flow), short(t.maxFlow)))
-    row(x, y + 6, w, "Stored", short(t.stored) .. " FE")
+    row(x, y + 3, w, "Max production", short(t.maxProduction) .. " FE/t", colors.lightGray)
+    row(x, y + 4, w, "Flow", ("%s / %s"):format(short(t.flow), short(t.maxFlow)))
+    row(x, y + 5, w, "Stored", short(t.stored) .. " FE")
     local gy = y + 8
     if gy + 3 <= y + h then
         gauge(x, gy, w, "Energy", t.energy, colors.lime)
@@ -492,9 +490,8 @@ local function drawSection(id, entry, y, h)
         else
             graph(2, gy, half, graphH, history, "temp", colors.red, "Temperature", "K")
             graph(4 + half, gy, half, graphH, history, "burn", colors.orange, "Burn rate", " mB/t")
-            local power = maxOf(history, half, { "production", "usage" })
-            graph(2, gy + graphH, half, graphH, history, "production", colors.lime, "Production", " FE/t", power)
-            graph(4 + half, gy + graphH, half, graphH, history, "usage", colors.orange, "Usage", " FE/t", power)
+            graph(2, gy + graphH, half, graphH, history, "production", colors.lime, "Production", " FE/t")
+            graph(4 + half, gy + graphH, half, graphH, history, "energy", colors.yellow, "Turbine energy", "%", 100)
         end
         drawEvents(status, mw - eventsW, gy, eventsW, bottom - gy + 1)
     elseif bottom - gy >= 1 then
@@ -511,12 +508,33 @@ local function draw()
     win.clear()
     local ids = sortedIds()
     fill(1, 1, mw, 1, colors.blue)
-    local total = 0
+    local total, usage = 0, nil
     for _, id in ipairs(ids) do
-        if now() - reactors[id].seen <= OFFLINE_SECONDS then total = total + powerOf(reactors[id]) end
+        local entry = reactors[id]
+        if now() - entry.seen <= OFFLINE_SECONDS then
+            total = total + powerOf(entry)
+            local t = entry.status.turbine or {}
+            if entry.kind ~= "fusion" and t.online and type(t.usage) == "number" then usage = (usage or 0) + t.usage end
+        end
     end
-    local title = #ids > 0 and ("Reactors  %d  total %s FE/t"):format(#ids, short(total)) or "Reactors"
+    local title = "Reactors"
     text(2, 1, title, colors.white, colors.blue)
+    if #ids > 0 then
+        local parts = { { ("%d  "):format(#ids), colors.white }, { "Production ", colors.lightGray }, { short(total) .. " FE/t  ", colors.lime } }
+        if usage then
+            local net = total - usage
+            parts[#parts + 1] = { "Usage ", colors.lightGray }
+            parts[#parts + 1] = { short(usage) .. " FE/t  ", colors.orange }
+            parts[#parts + 1] = { "Net ", colors.lightGray }
+            parts[#parts + 1] = { (net >= 0 and "+" or "") .. short(net) .. " FE/t", net >= 0 and colors.lime or colors.red }
+        end
+        local x = #title + 4
+        for _, part in ipairs(parts) do
+            text(x, 1, part[1], part[2], colors.blue)
+            x = x + #part[1]
+        end
+        title = (" "):rep(x - 4)
+    end
     local right = ("display v%s  %s "):format(version, localDate("%H:%M"))
     text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
     viewButton(mw - #right - 9, 1, colors.blue)

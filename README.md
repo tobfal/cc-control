@@ -160,7 +160,7 @@ The safety checks start right after boot, before the update check and before the
 
 ### Power usage
 
-The turbine has no method for its output, so the computer works it out: usage = power produced minus the change of the turbine's stored energy, averaged over 5 seconds. It is shown as "used" on the computer, "Prod / Used / Net" in the remote and "Usage" and "Net" on the display. It only counts power taken from the turbine itself, not from an energy cube or induction matrix behind it.
+The turbine has no method for its output, so the computer works it out: usage = power produced minus the change of the turbine's stored energy, averaged over 5 seconds. It is shown as "used" on the computer, "Prod / Used / Net" in the remote and "Usage" and "Net" in the title line of the display. It only counts power taken from the turbine itself, not from an energy cube or induction matrix behind it.
 
 ### Backup for fusion
 
@@ -214,7 +214,7 @@ The fission view of the [display](#display) (the "Reactors" box in the view choo
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display fission
 ```
 
-The title line adds up the production of all reactors. Each reactor gets a bar with its name and state in color (red blinking on SCRAM) and what it is waiting for, then three panels and graphs (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) next to its event list. A fission reactor shows reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale). A fusion reactor shows plasma, ignition and case temperature, injection and cooling, then hohlraum, deuterium, tritium and D-T fuel, then production and the laser, with graphs for plasma and case temperature, injection and production. When the monitor is too small for all of them (about 17 lines per reactor), tap `< 1/2 >` in the title to page. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+The title line adds up the production of all reactors and shows the power usage (measured at the fission turbines, see [power usage](#power-usage)) and the net result, since usage belongs to the whole network and not to one reactor. Each reactor gets a bar with its name and state in color (red blinking on SCRAM) and what it is waiting for, then three panels and graphs (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) next to its event list. A fission reactor shows reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and turbine energy. A fusion reactor shows plasma, ignition and case temperature, injection and cooling, then hohlraum, deuterium, tritium and D-T fuel, then production and the laser, with graphs for plasma and case temperature, injection and production. When the monitor is too small for all of them (about 17 lines per reactor), tap `< 1/2 >` in the title to page. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
 
 ## ME bridge
 
