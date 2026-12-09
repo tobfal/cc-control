@@ -247,7 +247,24 @@ function handlers.start(id, message)
     if savedRun() and not message.force then
         return reply(id, "start", false, "a saved run exists, resume, home or start with force")
     end
-    reply(id, "start", true, "starting")
+    local aside = tonumber(message.aside)
+    if aside and aside ~= 0 then
+        local count = math.min(math.abs(math.floor(aside)), 256)
+        local turn, back = aside > 0 and "right" or "left", aside > 0 and "left" or "right"
+        local done = 0
+        withPickaxe(function()
+            moveBy(turn, 1)
+            done = moveBy("forward", count)
+            moveBy(back, 1)
+        end)
+        log.write("start: moved %d of %d blocks to the %s", done, count, turn)
+        if done < count then
+            return reply(id, "start", false, ("moved %d of %d blocks to the %s, not started"):format(done, count, turn))
+        end
+        reply(id, "start", true, ("moved %d blocks to the %s, starting"):format(count, turn))
+    else
+        reply(id, "start", true, "starting")
+    end
     runStrip()
 end
 

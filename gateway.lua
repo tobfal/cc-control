@@ -690,7 +690,7 @@ local HELP = table.concat({
     "diag: diagnostics of all devices as file, log: gateway log as file",
     "update: update outdated devices",
     "alerts on|off, alerts test: sends a test alarm",
-    "Turtle: start, resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
+    "Turtle: start [aside=<n>] (n blocks to the right first, negative = left), resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
     "Reactor: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
     "Display: view turtles|reactor|me, update, reboot, name <new>",
