@@ -162,6 +162,10 @@ The safety checks start right after boot, before the update check and before the
 
 The turbine has no method for its output, so the computer works it out: usage = power produced minus the change of the turbine's stored energy, averaged over 5 seconds. It is shown as "used" on the computer, "Prod / Used / Net" in the remote and "Usage" and "Net" on the display. It only counts power taken from the turbine itself, not from an energy cube or induction matrix behind it.
 
+### Backup for fusion
+
+With "Backup for fusion" on (setting `backup`, `set backup on`, off by default) the fission reactor only runs while no fusion reactor in the group burns. It listens to the fusion status broadcasts; while one reports that it is ignited, the fission reactor is shut down with the state `STANDBY: fusion <name> is burning` (yellow, no alarm). When the fusion reactor loses ignition or has not been heard for 15 seconds, the fission reactor starts again after the restart delay, as long as auto restart is on and every safety rule is fine. A manual start is held back the same way while a fusion reactor burns; switch the setting off to run both.
+
 ### Computer keys
 
 S start, X stop, B burn rate, A auto restart on/off, L limits, P upload log, N name, G group, U update, Ctrl+T end the program (SCRAMs the reactor). The screen shows the state, all values and the last events, which are also written to `/fission.log`.
@@ -204,13 +208,13 @@ Fusion reactors use the rednet protocol `fusion` (or `fusion:<group>`) and broad
 
 ## Fission display
 
-The fission view of the [display](#display) shows one reactor in big (5x3 monitor or bigger is best):
+The fission view of the [display](#display) (the "Reactors" box in the view chooser) shows every fission and fusion reactor of the group, fusion first, one below the other (5x3 monitor or bigger is best):
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display fission
 ```
 
-The top shows the state in color (red blinking on SCRAM) and what the reactor is waiting for, below are panels for reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale) (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and the event list. With more than one reactor in the group, tap `< 1/2 >` in the title to switch. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+The title line adds up the production of all reactors. Each reactor gets a bar with its name and state in color (red blinking on SCRAM) and what it is waiting for, then three panels and graphs (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) next to its event list. A fission reactor shows reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and usage (both on the same scale). A fusion reactor shows plasma, ignition and case temperature, injection and cooling, then hohlraum, deuterium, tritium and D-T fuel, then production and the laser, with graphs for plasma and case temperature, injection and production. When the monitor is too small for all of them (about 17 lines per reactor), tap `< 1/2 >` in the title to page. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
 
 ## ME bridge
 

@@ -21,6 +21,7 @@ end
 local leaveView
 
 local BASE_PROTOCOL = "reactor"
+local FUSION_BASE = "fusion"
 local PREFIX = "reactordisplay."
 local SAMPLE_SECONDS = 10
 local HISTORY_SIZE = 720
@@ -68,10 +69,10 @@ if settings.get("strip.group") == nil then
     settings.save()
 end
 
-local function protocol()
+local function protocol(base)
     local group = settings.get("strip.group")
-    if type(group) == "string" and group ~= "" then return BASE_PROTOCOL .. ":" .. group end
-    return BASE_PROTOCOL
+    if type(group) == "string" and group ~= "" then return (base or BASE_PROTOCOL) .. ":" .. group end
+    return base or BASE_PROTOCOL
 end
 
 local function now()
@@ -83,7 +84,7 @@ local mw, mh = monitor.getSize()
 local win = window.create(monitor, 1, 1, mw, mh, false)
 
 local reactors = {}
-local selected = settings.get(PREFIX .. "selected")
+local page = 1
 local buttons = {}
 local blink = false
 
@@ -109,27 +110,38 @@ local function loadData()
 end
 
 local function remember(id, message)
-    if type(message) ~= "table" or message.type ~= "status" or message.kind ~= "reactor" then return end
+    if type(message) ~= "table" or message.type ~= "status" or (message.kind ~= "reactor" and message.kind ~= "fusion") then return false end
     local entry = reactors[id]
     if not entry then
         entry = { history = {} }
         reactors[id] = entry
     end
     entry.status = message
+    entry.kind = message.kind
     entry.seen = now()
     local last = entry.history[#entry.history]
-    if last and now() - last.t < SAMPLE_SECONDS then return end
-    local r, t = message.reactor or {}, message.turbine or {}
-    entry.history[#entry.history + 1] = {
-        t = now(),
-        temp = r.temp or 0,
-        burn = r.actual or 0,
-        heating = r.heating or 0,
-        production = t.production or 0,
-        usage = t.usage or 0,
-        energy = (t.energy or 0) * 100,
-    }
+    if last and now() - last.t < SAMPLE_SECONDS then return true end
+    local t = message.turbine or {}
+    if message.kind == "fusion" then
+        local f = message.fusion or {}
+        local power = (t.online and t.production) or f.production or 0
+        entry.history[#entry.history + 1] = {
+            t = now(), plasma = f.plasma or 0, case = f.case or 0, injection = f.injection or 0, production = power,
+        }
+    else
+        local r = message.reactor or {}
+        entry.history[#entry.history + 1] = {
+            t = now(),
+            temp = r.temp or 0,
+            burn = r.actual or 0,
+            heating = r.heating or 0,
+            production = t.production or 0,
+            usage = t.usage or 0,
+            energy = (t.energy or 0) * 100,
+        }
+    end
     if #entry.history > HISTORY_SIZE then table.remove(entry.history, 1) end
+    return true
 end
 
 local function sortedIds()
@@ -137,17 +149,22 @@ local function sortedIds()
     for id, entry in pairs(reactors) do
         if entry.status then ids[#ids + 1] = id end
     end
-    table.sort(ids)
+    table.sort(ids, function(a, b)
+        local ka, kb = reactors[a].kind == "fusion" and 1 or 2, reactors[b].kind == "fusion" and 1 or 2
+        if ka ~= kb then return ka < kb end
+        return a < b
+    end)
     return ids
 end
 
-local function current()
-    local ids = sortedIds()
-    if #ids == 0 then return nil end
-    for _, id in ipairs(ids) do
-        if id == selected then return id end
+local function powerOf(entry)
+    local status = entry.status or {}
+    local t = status.turbine or {}
+    if entry.kind == "fusion" then
+        local f = status.fusion or {}
+        return (t.online and t.production) or f.production or 0
     end
-    return ids[1]
+    return t.production or 0
 end
 
 local function fill(x, y, w, h, bg)
@@ -344,40 +361,83 @@ local function drawTurbine(status, x, y, w, h)
     end
 end
 
-local function drawHeader(id, entry, ids)
+local function kelvin(value)
+    if type(value) ~= "number" then return "?K" end
+    return short(value) .. "K"
+end
+
+local function drawFusionCore(status, x, y, w, h)
+    local f = status.fusion or {}
+    panel(x, y, w, "FUSION REACTOR", f.online, colors.orange)
+    if not f.online then return end
+    row(x, y + 2, w, "Plasma", kelvin(f.plasma), f.ignited and colors.lime or colors.white)
+    row(x, y + 3, w, "Ignition at", kelvin(f.ignition), colors.lightGray)
+    row(x, y + 4, w, "Case", kelvin(f.case))
+    row(x, y + 5, w, "Injection", ("%s (target %s)"):format(short(f.injection), short(status.target)))
+    row(x, y + 6, w, "Minimum", short(f.minInjection), colors.lightGray)
+    if y + 7 < y + h then row(x, y + 7, w, "Cooling", f.cooled and "water" or "air", colors.lightGray) end
+end
+
+local function drawFusionFuel(status, x, y, w, h)
+    local f = status.fusion or {}
+    panel(x, y, w, "FUEL", f.online, colors.lime)
+    if not f.online then return end
+    local hohlraum = not f.hohlraum and "none" or (f.hohlraumFull == false and ("fuel " .. short(f.hohlraumFuel)) or "full")
+    row(x, y + 2, w, "Hohlraum", hohlraum, f.hohlraum and colors.white or colors.lightGray)
+    local gy = y + 4
+    if gy + 5 <= y + h then
+        gauge(x, gy, w, "Deuterium", f.deuterium, colors.red, (f.deuterium or 1) < 0.1)
+        gauge(x, gy + 2, w, "Tritium", f.tritium, colors.lightBlue, (f.tritium or 1) < 0.1)
+        gauge(x, gy + 4, w, "D-T fuel", f.dtFuel, colors.purple)
+    else
+        row(x, y + 3, w, "D / T / DT", ("%s / %s / %s"):format(pct(f.deuterium), pct(f.tritium), pct(f.dtFuel)))
+    end
+end
+
+local function drawFusionPower(status, x, y, w, h)
+    local f, t, l = status.fusion or {}, status.turbine or {}, status.laser or {}
+    panel(x, y, w, "POWER AND LASER", f.online, colors.yellow)
+    if not f.online then return end
+    local power = (t.online and t.production) or f.production
+    row(x, y + 2, w, "Production", short(power) .. " FE/t", colors.lime)
+    local ry = y + 3
+    if t.online then
+        row(x, ry, w, "Turbine energy", pct(t.energy))
+        ry = ry + 1
+    end
+    if l.online then
+        row(x, ry, w, "Laser redstone", tostring(l.redstone), colors.lightGray)
+        if ry + 2 <= y + h then
+            gauge(x, ry + 1, w, "Laser charge", l.filled, colors.cyan)
+        else
+            row(x, ry + 1, w, "Laser charge", pct(l.filled))
+        end
+    else
+        row(x, ry, w, "Laser", "not connected", colors.gray)
+    end
+end
+
+local function stateColors(entry)
     local status = entry.status
     local quiet = now() - entry.seen
     local state, color = tostring(status.state or "?"), status.stateColor or colors.white
     if quiet > OFFLINE_SECONDS then state, color = "NO SIGNAL " .. duration(quiet), colors.gray end
     local fg = colors.black
     if color == colors.red and blink then color, fg = colors.black, colors.red end
-    fill(1, 1, mw, 1, colors.blue)
+    return state, color, fg
+end
+
+local function drawSectionHeader(id, entry, y)
+    local status = entry.status
+    local state, color, fg = stateColors(entry)
     local name = status.label or ("Reactor #" .. id)
-    text(2, 1, name, colors.white, colors.blue)
-    local right = ("fission v%s  display v%s  %s "):format(tostring(status.version or "?"), version, localDate("%H:%M"))
-    text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
-    viewButton(mw - #right - 9, 1, colors.blue)
-    if #ids > 1 then
-        local label = ("< %d/%d >"):format(1, #ids)
-        for i, other in ipairs(ids) do
-            if other == id then label = ("< %d/%d >"):format(i, #ids) end
-        end
-        local x = #name + 4
-        text(x, 1, label, colors.yellow, colors.blue)
-        buttons[#buttons + 1] = { x1 = x, y1 = 1, x2 = x + #label - 1, y2 = 1, action = function()
-            for i, other in ipairs(ids) do
-                if other == id then
-                    selected = ids[i % #ids + 1]
-                    settings.set(PREFIX .. "selected", selected)
-                    settings.save()
-                    return
-                end
-            end
-        end }
-    end
-    fill(1, 2, mw, 2, color)
-    text(2, 2, clip(state, mw - 2), fg, color)
-    if status.detail then text(2, 3, clip(status.detail, mw - 2), fg, color) end
+    local kind = entry.kind == "fusion" and "fusion" or "fission"
+    fill(1, y, mw, 2, color)
+    local head = name .. ": " .. state
+    text(2, y, clip(head, mw - 20), fg, color)
+    local right = ("%s v%s "):format(kind, tostring(status.version or "?"))
+    text(mw - #right + 1, y, right, fg, color)
+    if status.detail then text(2, y + 1, clip(status.detail, mw - 2), fg, color) end
 end
 
 local function drawEvents(status, x, y, w, h)
@@ -391,50 +451,96 @@ local function drawEvents(status, x, y, w, h)
     end
 end
 
+local function maxOf(history, width, fields)
+    local hi = 0
+    for i = math.max(1, #history - width * 2 + 1), #history do
+        for _, field in ipairs(fields) do hi = math.max(hi, history[i][field] or 0) end
+    end
+    return hi
+end
+
+local function drawSection(id, entry, y, h)
+    local status = entry.status
+    drawSectionHeader(id, entry, y)
+    local top = y + 3
+    local gap = 2
+    local colW = math.floor((mw - 2 - gap * 2) / 3)
+    local panelH = math.min(16, math.max(9, h - 10))
+    if entry.kind == "fusion" then
+        drawFusionCore(status, 2, top, colW, panelH)
+        drawFusionFuel(status, 2 + colW + gap, top, colW, panelH)
+        drawFusionPower(status, 2 + (colW + gap) * 2, top, colW, panelH)
+    else
+        drawReactor(status, 2, top, colW, panelH)
+        drawBoiler(status, 2 + colW + gap, top, colW, panelH)
+        drawTurbine(status, 2 + (colW + gap) * 2, top, colW, panelH)
+    end
+    local gy = top + panelH + 1
+    local bottom = y + h - 1
+    local eventsW = math.max(24, math.floor(mw * 0.28))
+    local graphW = mw - eventsW - 4
+    local graphH = math.floor((bottom - gy + 1) / 2)
+    if graphH >= 3 and graphW >= 20 then
+        local half = math.floor((graphW - 2) / 2)
+        local history = entry.history
+        if entry.kind == "fusion" then
+            local heat = maxOf(history, half, { "plasma", "case" })
+            graph(2, gy, half, graphH, history, "plasma", colors.red, "Plasma", "K", heat)
+            graph(4 + half, gy, half, graphH, history, "case", colors.orange, "Case", "K", heat)
+            graph(2, gy + graphH, half, graphH, history, "injection", colors.yellow, "Injection", "", 98)
+            graph(4 + half, gy + graphH, half, graphH, history, "production", colors.lime, "Production", " FE/t")
+        else
+            graph(2, gy, half, graphH, history, "temp", colors.red, "Temperature", "K")
+            graph(4 + half, gy, half, graphH, history, "burn", colors.orange, "Burn rate", " mB/t")
+            local power = maxOf(history, half, { "production", "usage" })
+            graph(2, gy + graphH, half, graphH, history, "production", colors.lime, "Production", " FE/t", power)
+            graph(4 + half, gy + graphH, half, graphH, history, "usage", colors.orange, "Usage", " FE/t", power)
+        end
+        drawEvents(status, mw - eventsW, gy, eventsW, bottom - gy + 1)
+    elseif bottom - gy >= 1 then
+        drawEvents(status, 2, gy, mw - 2, bottom - gy + 1)
+    end
+end
+
+local SECTION_MIN = 17
+
 local function draw()
     buttons = {}
     win.setVisible(false)
     win.setBackgroundColor(colors.black)
     win.clear()
-    local id = current()
-    if not id then
-        text(2, 2, "Waiting for a fission reactor...", colors.lightGray)
+    local ids = sortedIds()
+    fill(1, 1, mw, 1, colors.blue)
+    local total = 0
+    for _, id in ipairs(ids) do
+        if now() - reactors[id].seen <= OFFLINE_SECONDS then total = total + powerOf(reactors[id]) end
+    end
+    local title = #ids > 0 and ("Reactors  %d  total %s FE/t"):format(#ids, short(total)) or "Reactors"
+    text(2, 1, title, colors.white, colors.blue)
+    local right = ("display v%s  %s "):format(version, localDate("%H:%M"))
+    text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
+    viewButton(mw - #right - 9, 1, colors.blue)
+    if #ids == 0 then
+        text(2, 3, "Waiting for a fission or fusion reactor...", colors.lightGray)
         local group = settings.get("strip.group")
-        text(2, 4, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
-        text(2, 5, "Display v" .. version, colors.gray)
-        viewButton(2, 7, colors.black)
+        text(2, 5, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
         win.setVisible(true)
         return
     end
-    local entry = reactors[id]
-    local status = entry.status
-    drawHeader(id, entry, sortedIds())
-    local top = 5
-    local gap = 2
-    local colW = math.floor((mw - 2 - gap * 2) / 3)
-    local panelH = math.min(16, math.max(9, math.floor((mh - top) * 0.45)))
-    drawReactor(status, 2, top, colW, panelH)
-    drawBoiler(status, 2 + colW + gap, top, colW, panelH)
-    drawTurbine(status, 2 + (colW + gap) * 2, top, colW, panelH)
-    local gy = top + panelH + 1
-    local eventsW = math.max(24, math.floor(mw * 0.28))
-    local graphW = mw - eventsW - 4
-    local graphH = math.floor((mh - gy) / 2)
-    if graphH >= 3 and graphW >= 20 then
-        local half = math.floor((graphW - 2) / 2)
-        graph(2, gy, half, graphH, entry.history, "temp", colors.red, "Temperature", "K")
-        graph(4 + half, gy, half, graphH, entry.history, "burn", colors.orange, "Burn rate", " mB/t")
-        local power = 0
-        local first = math.max(1, #entry.history - half * 2 + 1)
-        for i = first, #entry.history do
-            local sampleEntry = entry.history[i]
-            power = math.max(power, sampleEntry.production or 0, sampleEntry.usage or 0)
-        end
-        graph(2, gy + graphH, half, graphH, entry.history, "production", colors.lime, "Production", " FE/t", power)
-        graph(4 + half, gy + graphH, half, graphH, entry.history, "usage", colors.orange, "Usage", " FE/t", power)
-        drawEvents(status, mw - eventsW, gy, eventsW, mh - gy + 1)
-    else
-        drawEvents(status, 2, gy, mw - 2, mh - gy + 1)
+    local perPage = math.max(1, math.floor((mh - 1) / SECTION_MIN))
+    local pages = math.ceil(#ids / perPage)
+    page = math.max(1, math.min(page, pages))
+    if pages > 1 then
+        local label = ("< %d/%d >"):format(page, pages)
+        local x = #title + 4
+        text(x, 1, label, colors.yellow, colors.blue)
+        buttons[#buttons + 1] = { x1 = x, y1 = 1, x2 = x + #label - 1, y2 = 1, action = function() page = page % pages + 1 end }
+    end
+    local shown = {}
+    for i = (page - 1) * perPage + 1, math.min(#ids, page * perPage) do shown[#shown + 1] = ids[i] end
+    local sectionH = math.floor((mh - 1) / #shown)
+    for i, id in ipairs(shown) do
+        drawSection(id, reactors[id], 2 + (i - 1) * sectionH, sectionH - (i < #shown and 1 or 0))
     end
     win.setVisible(true)
 end
@@ -536,6 +642,7 @@ end
 
 local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
+    rednet.broadcast({ type = "command", command = "status" }, protocol(FUSION_BASE))
 end
 
 loadData()
@@ -549,9 +656,8 @@ draw()
 while true do
     local event, a, b, c = os.pullEvent()
     local started = os.clock()
-    if event == "rednet_message" and c == protocol() then
+    if event == "rednet_message" and (c == protocol() or c == protocol(FUSION_BASE)) then
         remember(a, b)
-        if type(b) == "table" and b.type == "status" and (current() == a) then draw() end
     elseif event == "rednet_message" and c == displayProtocol() then
         handleDisplay(a, b)
     elseif event == "timer" and a == tickTimer then

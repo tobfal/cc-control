@@ -42,6 +42,7 @@ local DEFAULTS = {
     maxWaste = 0.9,
     autoRestart = true,
     restartDelay = 10,
+    backup = false,
 }
 
 local LIMITS = {
@@ -56,6 +57,7 @@ local LIMITS = {
     { key = "maxEnergy", label = "Stop at turbine energy", kind = "fraction" },
     { key = "resumeEnergy", label = "Resume at turbine energy", kind = "fraction" },
     { key = "maxWaste", label = "Max waste", kind = "fraction" },
+    { key = "backup", label = "Backup for fusion", kind = "bool" },
 }
 
 local HINTS = {
@@ -90,10 +92,25 @@ local function selfUpdate(force)
     return config.selfUpdate("fission", force)
 end
 
-local function protocol()
+local function protocol(base)
     local group = settings.get("strip.group")
-    if type(group) == "string" and group ~= "" then return BASE_PROTOCOL .. ":" .. group end
-    return BASE_PROTOCOL
+    if type(group) == "string" and group ~= "" then return (base or BASE_PROTOCOL) .. ":" .. group end
+    return base or BASE_PROTOCOL
+end
+
+local FUSION_PROTOCOL = "fusion"
+local FUSION_TIMEOUT = 15
+local fusions = {}
+
+local function burningFusion()
+    if not get("backup") then return nil end
+    local names = {}
+    for id, entry in pairs(fusions) do
+        if os.clock() - entry.seen <= FUSION_TIMEOUT and entry.burning then names[#names + 1] = entry.label or ("#" .. id) end
+    end
+    if #names == 0 then return nil end
+    table.sort(names)
+    return table.concat(names, ", ")
 end
 
 for _, pair in ipairs({ { "/reactor.log", LOG_FILE }, { "/reactor.log.old", LOG_FILE .. ".old" }, { "/reactor_data.csv", DATA_FILE }, { "/reactor_data.csv.old", DATA_FILE .. ".old" } }) do
@@ -355,6 +372,12 @@ local RULES = {
         text = function(d) return "waste tank " .. pct(d.reactor.waste) end,
         wait = function(d) return "waste tank " .. pct(d.reactor.waste) .. ", resumes at " .. pct(math.max(0, get("maxWaste") - 0.3)) end,
     },
+    {
+        key = "fusion", load = true,
+        trip = function() return settings.get(PREFIX .. "mode") == "auto" and burningFusion() ~= nil end,
+        ok = function() return burningFusion() == nil end,
+        text = function() return "fusion " .. tostring(burningFusion() or "reactor") .. " is burning" end,
+    },
 }
 
 local mode = settings.get(PREFIX .. "mode", "off")
@@ -428,6 +451,7 @@ local function stateOf()
     if not data.reactor.online then return "NOT FOUND", colors.gray end
     if data.reactor.active then return "RUNNING", colors.lime end
     if trip and trip.key == "idle" and mode == "auto" and trip.waiting then return "WAITING: " .. trip.waiting, colors.orange end
+    if trip and trip.key == "fusion" and not trip.latched and mode == "auto" and not trip.resolved then return "STANDBY: " .. trip.text, colors.yellow end
     if trip and trip.key ~= "idle" then
         local text = "SCRAM: " .. trip.text
         if trip.latched then return text .. " (start manually)", colors.red end
@@ -445,6 +469,7 @@ local function detailOf()
     if not trip or data.reactor.active then return nil end
     if trip.latched then return "manual start needed" end
     if mode ~= "auto" then return nil end
+    if trip.key == "fusion" and not trip.resolved then return "backup for fusion, starts when no fusion reactor burns" end
     if trip.key == "idle" and trip.waiting then return get("autoRestart") and "starts on its own when ok" or "auto restart is off" end
     if trip.resolved and trip.waiting then return "after SCRAM: " .. trip.text end
     if trip.waiting then return "waiting for: " .. trip.waiting end
@@ -499,7 +524,9 @@ local function tick()
             local color = rule.load and colors.yellow or colors.red
             local wasRunning = active or mode == "auto"
             trip = { key = rule.key, latched = latched, color = color }
-            if wasRunning then
+            if rule.key == "fusion" then
+                addEvent("standby: " .. text, colors.yellow)
+            elseif wasRunning then
                 addEvent((active and "SCRAM: " or "blocked: ") .. text .. (latched and ", manual start needed" or ""), color)
             end
         end
@@ -520,7 +547,7 @@ local function tick()
             if not trip.latched and get("autoRestart") and os.clock() - trip.clearSince >= get("restartDelay") then
                 local started, err = startReactor()
                 if started then
-                    addEvent(trip.key == "idle" and "started" or ("restarted after: " .. trip.text), colors.lime)
+                    addEvent((trip.key == "idle" and "started") or (trip.key == "fusion" and "started, no fusion reactor burns") or ("restarted after: " .. trip.text), colors.lime)
                     trip = nil
                 else
                     trip.text = "start failed: " .. tostring(err)
@@ -778,6 +805,7 @@ local function statusMessage()
         stateColor = color,
         detail = detailOf(),
         autoRestart = get("autoRestart"),
+        backup = get("backup"),
         reactor = data.reactor,
         boiler = data.boiler,
         turbine = data.turbine,
@@ -892,7 +920,9 @@ local function netLoop()
     end
     while true do
         local _, id, message, proto = os.pullEvent("rednet_message")
-        if proto == protocol() then
+        if proto == protocol(FUSION_PROTOCOL) and type(message) == "table" and message.type == "status" and message.kind == "fusion" then
+            fusions[id] = { seen = os.clock(), label = message.label, burning = type(message.fusion) == "table" and message.fusion.ignited == true }
+        elseif proto == protocol() then
             local ok, err = pcall(handle, id, message)
             if not ok and err == TERMINATED then error(err, 0) end
             if not ok then addEvent("command error: " .. tostring(err), colors.red) end

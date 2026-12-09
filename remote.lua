@@ -1137,7 +1137,7 @@ local function displayMenu(id)
             }
             if status.program == "display" then
                 table.insert(actions, 1, { "Show", function(target)
-                    local options = { "Turtles", "Fission", "ME" }
+                    local options = { "Turtles", "Reactors", "ME" }
                     local keys = { "turtles", "fission", "me" }
                     local picked = choose("Show on " .. nameOf(target), options)
                     if picked then startJob(target, "view", { value = keys[picked] }, "show " .. keys[picked]) end
