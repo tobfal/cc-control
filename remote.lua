@@ -846,11 +846,8 @@ local function fusionActions(id)
     local fusion = status.fusion or {}
     local list = {}
     local function add(label, fn, color) list[#list + 1] = { label, fn, color } end
-    if (fusion.injection or 0) > 0 then
-        add("Stop (injection 0)", simple("stop", "stop"), colors.red)
-    else
-        add("Start (injection " .. short(status.target) .. ")", simple("start"), colors.lime)
-    end
+    local running = (fusion.injection or 0) > 0
+    if not running then add("Start (injection " .. short(status.target) .. ")", simple("start"), colors.lime) end
     add("Injection rate", fusionInjection)
     add("Save fuel: " .. (status.saveFuel and "on" or "off"), function()
         local value = not status.saveFuel
@@ -862,6 +859,13 @@ local function fusionActions(id)
     add("Rename", rename)
     add(outdated(status) and ("Update to v" .. version) or "Update", simple("update"), outdated(status) and colors.orange or nil)
     add("Reboot", simple("reboot"))
+    if running then
+        add("Stop (injection 0)", function()
+            local answer = choose("Stop " .. nameOf(id) .. "?", { "No, keep it burning", { "Yes, injection 0", colors.red } },
+                { "The reaction goes out and", "needs a new hohlraum and", "the laser to start again." })
+            if answer == 2 then startJob(id, "stop", nil, "stop") end
+        end, colors.red)
+    end
     return list
 end
 

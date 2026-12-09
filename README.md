@@ -196,7 +196,7 @@ The program reads plasma and case temperature, ignition temperature, injection r
 
 Keys on the computer: R injection rate, S start, X stop, F save fuel on/off, L limits, P upload log, N name, G group, U update. Events go to `/fusion.log`, every 10 seconds a line with all values to `/fusion_data.csv`. Ending the program leaves the injection rate as it is.
 
-Fusion reactors use the rednet protocol `fusion` (or `fusion:<group>`) and broadcast `{ type = "status", kind = "fusion", state, detail, target, stopped, throttled, saveFuel, fusion, turbine, events, ... }` every second and right after every command. Commands: `status`, `start`, `stop`, `injection` (`value`, aliases `rate` and `burn`), `set` (`key`, `value`), `config`, `name`, `update`, `reboot`, `log`, `diag`. In the remote they are listed under Reactors next to the fission reactor, with start or stop, injection rate, save fuel, limits, events, log, rename, update and reboot.
+Fusion reactors use the rednet protocol `fusion` (or `fusion:<group>`) and broadcast `{ type = "status", kind = "fusion", state, detail, target, stopped, throttled, saveFuel, fusion, turbine, events, ... }` every second and right after every command. Commands: `status`, `start`, `stop`, `injection` (`value`, aliases `rate` and `burn`), `set` (`key`, `value`), `config`, `name`, `update`, `reboot`, `log`, `diag`. In the remote they are listed under Reactors next to the fission reactor, with start, injection rate, save fuel, limits, events, log, rename, update and reboot. While it burns, stop is the last entry and asks first, with "No" preselected, since a stopped reactor needs a new hohlraum.
 
 ## Fission display
 
