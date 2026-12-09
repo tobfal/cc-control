@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.28.3"
+config.version = "1.28.4"
 
 config.defaults = {
     branches = 10,
@@ -166,6 +166,9 @@ function config.update(program, force)
     if not ok then return nil, why end
     local loaded, fresh = pcall(chunks["config.lua"])
     if not loaded or type(fresh) ~= "table" then return nil, "broken file: config.lua" end
+    if latest and tostring(fresh.version) ~= latest then
+        return nil, ("GitHub sent config.lua %s instead of %s, try again in a few minutes"):format(tostring(fresh.version), latest)
+    end
     local files = (type(fresh.fileList) == "function" and fresh.fileList(program)) or config.fileList(program)
     if type(files) ~= "table" then return nil, "unknown program " .. tostring(program) end
     for _, path in ipairs(files) do

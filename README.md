@@ -300,6 +300,8 @@ Every device checks for updates on its own: turtles, remote and reactor on every
 
 "Update" on the remote, U on a computer and "Check for updates" in the turtle menu skip the version check and compare every file, so they also fix files that were edited by hand. Without the GitHub API (60 requests per hour, shared by every computer on the server) they fall back to the `main` branch.
 
+If the downloaded `config.lua` does not carry the version the check found (GitHub's cache can lag behind when the API limit forces the fallback to `main`), nothing is written and the update says to try again in a few minutes.
+
 Code shared by all devices lives in `config.lua` (`config.update`, `config.selfUpdate`, `config.programs` with the files of each program). `update.lua` is the turtle front end for it, `install.lua` uses it as well.
 
 ## Logs and diagnostics
