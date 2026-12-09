@@ -595,20 +595,30 @@ local function commandLaser(who, force)
     if not force and not data.fusion.hohlraumFull then
         return false, ("the hohlraum holds %s of %d D-T fuel, fill it first (laser force fires anyway)"):format(short(data.fusion.hohlraumFuel), HOHLRAUM_FUEL)
     end
-    local mode = data.laser.redstone
-    if type(mode) == "string" and mode ~= "HIGH" then
-        local ok = invoke(devices.laser, "setRedstoneMode", "HIGH")
-        if not ok then return false, "set the redstone control of the laser to high in its GUI" end
-        addEvent("laser redstone control set to high", colors.lightBlue)
+    local direct = laserSignal(false)
+    if direct then
+        local mode = data.laser.redstone
+        if type(mode) == "string" and mode ~= "HIGH" then
+            local ok = invoke(devices.laser, "setRedstoneMode", "HIGH")
+            if not ok then return false, "set the redstone control of the laser to high in its GUI" end
+            addEvent("laser redstone control set to high", colors.lightBlue)
+        end
+        laserSignal(true)
+    else
+        if not invoke(devices.laser, "setRedstoneMode", "DISABLED") then return false, "no redstone path to the laser and its redstone control can not be changed" end
+        set("laserFiring", true)
     end
-    local ready, why = laserSignal(true)
-    if not ready then return false, why end
-    addEvent(("laser fired by %s, laser %s"):format(who, pct(data.laser.filled)), colors.yellow)
+    addEvent(("laser fired by %s, laser %s%s"):format(who, pct(data.laser.filled), direct and "" or " (redstone control off while firing)"), colors.yellow)
     local started = os.clock()
     local ok, err = pcall(function()
         while os.clock() - started < FIRE_SECONDS and not data.fusion.ignited do sleep(0.25) end
     end)
-    laserSignal(false)
+    if direct then
+        laserSignal(false)
+    else
+        invoke(devices.laser, "setRedstoneMode", "HIGH")
+        set("laserFiring", false)
+    end
     if not ok then error(err, 0) end
     if data.fusion.ignited then
         lost = false
@@ -960,6 +970,10 @@ end
 
 findDevices()
 pcall(laserSignal, false)
+if settings.get(PREFIX .. "laserFiring") and devices.laser then
+    invoke(devices.laser, "setRedstoneMode", "HIGH")
+    set("laserFiring", false)
+end
 data = sample()
 if data.fusion.online then
     lastIgnited = data.fusion.ignited
