@@ -28,6 +28,7 @@ local function withinRange(dir)
 end
 local SCANNER_SLOT = config.get("scannerSlot")
 local SCAN_RADIUS = config.get("scanRadius")
+local LINE_GAP = 2 * (tonumber(SCAN_RADIUS) or 8) + 1
 local SCAN_INTERVAL = config.get("scanInterval")
 local SCAN_BUDGET = config.get("scanBudget")
 local TARGETS = config.targetSet(config.get("targets"))
@@ -1001,6 +1002,54 @@ logProgress = function()
         stats.fuelTaken, math.floor((os.clock() - stats.started) / 60))
 end
 
+local function shiftAside(side)
+    nav.face(side)
+    for _ = 1, LINE_GAP do
+        if not canAfford(2) then
+            waitForFuel(2)
+            if abort then return false end
+        end
+        if abort then return false end
+        ensureSpace(4)
+        nav.face(side)
+        stepForward(nil, true)
+    end
+    return true
+end
+
+local function nextLine()
+    local job = nav.job()
+    undoVein()
+    if job.excursion then
+        travelTo(job.excursion.x, job.excursion.y, job.excursion.z, nil, true)
+        job.excursion = nil
+    end
+    goToY(0)
+    goToX(0)
+    for _, side in ipairs(job.shiftSide and { job.shiftSide } or { 1, 3 }) do
+        local ok, err = pcall(shiftAside, side)
+        if ok and err then
+            nav.face(2)
+            local newJob = {}
+            for key, value in pairs(job) do newJob[key] = value end
+            newJob.startPos = job.startPos and pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing()) or nil
+            newJob.worldRot = job.worldRot and (job.worldRot + 2) % 4 or nil
+            newJob.shiftSide = side == 1 and 3 or 1
+            newJob.lines = (job.lines or 1) + 1
+            newJob.lastScanZ = nil
+            newJob.excursion = nil
+            nav.start(newJob)
+            if newJob.startPos then pos.set(newJob.startPos) end
+            return true
+        end
+        if abort then return false end
+        if not (type(err) == "table" and err.border) then error(err, 0) end
+        log.write("world border to the %s of the line", side == 1 and "right" or "left")
+        goToX(0)
+    end
+    return false
+end
+
 local function mineLine()
     local job = nav.job()
     returnToLine(nav.z())
@@ -1009,11 +1058,32 @@ local function mineLine()
         local ok, err = pcall(lineStep)
         if not ok then
             if type(err) == "table" and err.border then
-                log.write("reached the world border at z=%d, line done", nav.z())
-                print("World border reached, line done, returning to start.")
-                break
+                if not isEndless() then
+                    log.write("reached the world border at z=%d, line done", nav.z())
+                    print("World border reached, line done, returning to start.")
+                    break
+                end
+                log.write("reached the world border at z=%d, moving %d blocks aside for a new line", nav.z(), LINE_GAP)
+                print("World border reached, starting a new line next to this one.")
+                if not nextLine() then
+                    if not abort then
+                        log.write("no room for a new line at the world border, line done")
+                        print("No room for a new line, returning to start.")
+                    end
+                    break
+                end
+                job = nav.job()
+                lastReport = 0
+                log.write("line %d started at %s", job.lines, job.startPos and pos.text(job.startPos) or "unknown position")
+                logProgress()
+                if hasScanner and not scannerFailed then
+                    local scanned, scanErr = pcall(geoScan)
+                    if not scanned and not (type(scanErr) == "table" and scanErr.border) then error(scanErr, 0) end
+                    returnToLine(0)
+                end
+            else
+                error(err, 0)
             end
-            error(err, 0)
         end
         if nav.z() - lastReport >= 64 then
             lastReport = nav.z()
@@ -1257,6 +1327,7 @@ local function run()
         end
         if hasScanner and (mode ~= "resume" or job.mode == "line") then geoScan() end
         if job.mode == "line" then mineLine() else mine() end
+        job = nav.job()
         if stopRequested then
             if job.startPos then pos.set(pos.fromNav(job.startPos, nav.x(), nav.y(), nav.z(), nav.facing())) end
             job.halted = not updateRequested or nil
