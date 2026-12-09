@@ -513,6 +513,7 @@ local function diagText()
             return lines
         end },
         { "current values", valueLines },
+        { "hohlraum slot", function() return config.serialize(call(devices.fusion, "getHohlraum")) end },
         { LOG_FILE .. " (end)", config.fileTail(LOG_FILE, 8000) },
         { DATA_FILE .. " (end, every " .. DATA_SECONDS .. "s)", function()
             local header = readFile(DATA_FILE)
