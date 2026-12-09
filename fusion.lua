@@ -19,6 +19,7 @@ local UPLOAD_DATA = 160000
 local MAX_INJECTION = 98
 local EXTERNAL_GRACE = 3
 local FIRE_SECONDS = 10
+local HOHLRAUM_FUEL = 10
 local SIDES = { top = true, bottom = true, left = true, right = true, front = true, back = true }
 
 local DEFAULTS = {
@@ -167,6 +168,15 @@ local function itemName(value)
     return name
 end
 
+local function hohlraumInfo(value)
+    local name = itemName(value)
+    if not name then return nil end
+    local components = value.components
+    if type(components) == "table" then components = textutils.serialize(components) end
+    local fuel = tonumber(tostring(components or ""):match("fusion_fuel.-amount[:=]%s*(%d+)") or tostring(components or ""):match("amount[:=]%s*(%d+)"))
+    return { name = name, fuel = fuel or 0 }
+end
+
 local FIELDS = {
     { "fusion", "ignited", "isIgnited" },
     { "fusion", "plasma", "getPlasmaTemperature" },
@@ -183,7 +193,7 @@ local FIELDS = {
     { "fusion", "capacity", "getMaxEnergy", toFE },
     { "fusion", "envLoss", "getEnvironmentalLoss" },
     { "fusion", "transferLoss", "getTransferLoss" },
-    { "fusion", "hohlraum", "getHohlraum", itemName },
+    { "fusion", "hohlraum", "getHohlraum", hohlraumInfo },
     { "fusion", "logic", "getLogicMode" },
     { "fusion", "ignition", "getIgnitionTemperature", nil, "cooled" },
     { "fusion", "maxPlasma", "getMaxPlasmaTemperature", nil, "cooled" },
@@ -225,6 +235,11 @@ local function sample()
     end
     parallel.waitForAll(table.unpack(tasks))
     local f, t = result.fusion, result.turbine
+    if type(f.hohlraum) == "table" then
+        f.hohlraumFuel = f.hohlraum.fuel
+        f.hohlraumFull = f.hohlraum.fuel >= HOHLRAUM_FUEL
+        f.hohlraum = f.hohlraum.name
+    end
     f.online = f.ignited ~= nil
     f.ignited = f.ignited == true
     f.cooled = (type(f.water) == "number" and f.water > 0) or (type(f.steam) == "number" and f.steam > 0)
@@ -310,6 +325,7 @@ local function detailOf()
     if (f.injection or 0) <= 0 then return target > 0 and ("start sets injection %d"):format(target) or "set an injection rate" end
     local laser = data.laser.online and (", laser " .. pct(data.laser.filled)) or ""
     if not f.hohlraum then return "put a filled hohlraum in the reactor, then fire the laser" .. laser end
+    if not f.hohlraumFull then return ("the hohlraum holds %s of %d D-T fuel, fill it first%s"):format(short(f.hohlraumFuel), HOHLRAUM_FUEL, laser) end
     return ("plasma %s, ignite with the laser above %s%s"):format(kelvin(f.plasma), kelvin(f.ignition), laser)
 end
 
@@ -576,6 +592,9 @@ local function commandLaser(who, force)
     if not (data and data.fusion.online) then return false, "reactor not found" end
     if data.fusion.ignited then return false, "already ignited" end
     if not force and not data.fusion.hohlraum then return false, "no hohlraum in the reactor, put a filled one in (laser force fires anyway)" end
+    if not force and not data.fusion.hohlraumFull then
+        return false, ("the hohlraum holds %s of %d D-T fuel, fill it first (laser force fires anyway)"):format(short(data.fusion.hohlraumFuel), HOHLRAUM_FUEL)
+    end
     local mode = data.laser.redstone
     if type(mode) == "string" and mode ~= "HIGH" then
         local ok = invoke(devices.laser, "setRedstoneMode", "HIGH")

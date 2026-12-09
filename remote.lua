@@ -851,8 +851,9 @@ local function fusionActions(id)
     if not running then add("Start (injection " .. short(status.target) .. ")", simple("start"), colors.lime) end
     if running and not fusion.ignited and laser.online then
         add("Fire laser (" .. pct(laser.filled) .. ")", function()
-            if not fusion.hohlraum then
-                local answer = choose("No hohlraum", { "Back", "Fire anyway" }, { "The reactor has no hohlraum,", "so it will not ignite." })
+            if not fusion.hohlraum or fusion.hohlraumFull == false then
+                local answer = choose(fusion.hohlraum and "Hohlraum not full" or "No hohlraum", { "Back", "Fire anyway" },
+                    { fusion.hohlraum and "The hohlraum is not full," or "The reactor has no hohlraum,", "so it will not ignite." })
                 if answer == 2 then startJob(id, "laser", { force = true }, "laser") end
                 return
             end
@@ -905,7 +906,9 @@ local function fusionMenu(id)
         lines[#lines + 1] = { ("Prod %s FE/t Energy %s"):format(short(fusionPower(status)), pct(turbine.online and turbine.energy or fusion.energy)) }
         local laser = status.laser or {}
         if laser.online then
-            lines[#lines + 1] = { ("Laser %s Hohlraum %s"):format(pct(laser.filled), fusion.hohlraum and "yes" or "no"), fusion.hohlraum and nil or colors.orange }
+            local ready = fusion.hohlraum and fusion.hohlraumFull ~= false
+            local hohlraum = not fusion.hohlraum and "none" or (fusion.hohlraumFull == false and ("fuel " .. short(fusion.hohlraumFuel)) or "full")
+            lines[#lines + 1] = { ("Laser %s Hohlraum %s"):format(pct(laser.filled), hohlraum), ready and nil or colors.orange }
         end
         local job = activeJob(id)
         if job then

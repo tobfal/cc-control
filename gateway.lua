@@ -443,8 +443,8 @@ local function detailText(id)
             short(fusion.minInjection), status.saveFuel and "on" or "off", status.throttled and " (saving now)" or "")
         lines[#lines + 1] = ("plasma %sK (ignition %sK, max %sK), case %sK, %s"):format(short(fusion.plasma), short(fusion.ignition),
             short(fusion.maxPlasma), short(fusion.case), fusion.cooled and ("water cooled, water " .. pct(fusion.water) .. " steam " .. pct(fusion.steam)) or "air cooled")
-        lines[#lines + 1] = ("fuel deuterium %s, tritium %s, DT %s, hohlraum %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel),
-            tostring(fusion.hohlraum or "none"))
+        local hohlraum = not fusion.hohlraum and "none" or (fusion.hohlraumFull and "full" or ("with " .. short(fusion.hohlraumFuel) .. " fuel, not full"))
+        lines[#lines + 1] = ("fuel deuterium %s, tritium %s, DT %s, hohlraum %s"):format(pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel), hohlraum)
         lines[#lines + 1] = ("production %s FE/t, energy %s (%s)"):format(short(fusion.production), pct(fusion.energy), short(fusion.stored))
         local laser = type(status.laser) == "table" and status.laser or {}
         if laser.online then
