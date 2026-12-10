@@ -3,6 +3,7 @@ local REACTOR_BASE = "reactor"
 local DISPLAY_BASE = "display"
 local ME_BASE = "me"
 local FUSION_BASE = "fusion"
+local MATRIX_BASE = "matrix"
 
 local function groupProtocol(base)
     local group = settings.get("strip.group")
@@ -15,10 +16,11 @@ local REACTOR_PROTOCOL = groupProtocol(REACTOR_BASE)
 local DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
 local ME_PROTOCOL = groupProtocol(ME_BASE)
 local FUSION_PROTOCOL = groupProtocol(FUSION_BASE)
+local MATRIX_PROTOCOL = groupProtocol(MATRIX_BASE)
 local ME_OFFLINE = 30
 local REACTOR_OFFLINE = 15
 local DISPLAY_OFFLINE = 150
-local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "fission display", medisplay = "ME display", gateway = "web gateway", display = "display" }
+local PROGRAM_NAMES = { dashboard = "turtle dashboard", reactordisplay = "power display", medisplay = "ME display", gateway = "web gateway", display = "display" }
 local VIEW_LABELS = { turtles = "turtles", fission = "fission", reactor = "fission", me = "ME" }
 local FACINGS = { [0] = "N", [1] = "E", [2] = "S", [3] = "W" }
 local OFFLINE_SECONDS = 90
@@ -76,6 +78,7 @@ local accentFg = isColor and colors.white or colors.black
 local turtles = {}
 local reactors = {}
 local fusions = {}
+local matrices = {}
 local displays = {}
 local storages = {}
 local jobs = {}
@@ -121,7 +124,7 @@ local function wrap(text, width)
 end
 
 local function nameOf(id)
-    local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id]
+    local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id] or matrices[id]
     return (entry and entry.status.label) or ("#" .. id)
 end
 
@@ -219,6 +222,8 @@ local function remember(id, message, protocol)
         if message.kind == "display" then displays[id] = { status = message, seen = os.clock() } end
     elseif protocol == FUSION_PROTOCOL then
         if message.kind == "fusion" then fusions[id] = { status = message, seen = os.clock() } end
+    elseif protocol == MATRIX_PROTOCOL then
+        if message.kind == "matrix" then matrices[id] = { status = message, seen = os.clock() } end
     elseif protocol == ME_PROTOCOL then
         if message.kind == "me" then storages[id] = { status = message, seen = os.clock() } end
     else
@@ -248,7 +253,7 @@ local function startJob(id, command, extra, label)
         command = command,
         label = label or command,
         message = { type = "command", command = command, target = id, seq = math.random(1, 2 ^ 30) },
-        protocol = (reactors[id] and REACTOR_PROTOCOL) or (fusions[id] and FUSION_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or (storages[id] and ME_PROTOCOL) or PROTOCOL,
+        protocol = (reactors[id] and REACTOR_PROTOCOL) or (fusions[id] and FUSION_PROTOCOL) or (displays[id] and DISPLAY_PROTOCOL) or (storages[id] and ME_PROTOCOL) or (matrices[id] and MATRIX_PROTOCOL) or PROTOCOL,
         state = "sending",
         started = os.clock(),
         deadline = os.clock() + 180,
@@ -271,6 +276,7 @@ local function onReply(sender, reply)
                     if reactors[sender] or fusions[sender] then reason = "reactor does not know it, update it" end
                     if displays[sender] then reason = "display does not know it" end
                     if storages[sender] then reason = "ME bridge does not know it, update it" end
+                    if matrices[sender] then reason = "matrix computer does not know it, update it" end
                     finish(job, false, reason)
                 elseif mining and not ALWAYS_WAIT[job.command] then
                     finish(job, true, "received, acting now")
@@ -311,6 +317,7 @@ local function poll()
     rednet.broadcast({ type = "command", command = "status" }, DISPLAY_PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, ME_PROTOCOL)
     rednet.broadcast({ type = "command", command = "status" }, FUSION_PROTOCOL)
+    rednet.broadcast({ type = "command", command = "status" }, MATRIX_PROTOCOL)
 end
 
 local tickTimer, lastTick, ticks = nil, -10, 0
@@ -323,7 +330,7 @@ local function ensureTimer()
 end
 
 local function handleEvent(event, a, b, c)
-    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL or c == ME_PROTOCOL or c == FUSION_PROTOCOL) then
+    if event == "rednet_message" and (c == PROTOCOL or c == REACTOR_PROTOCOL or c == DISPLAY_PROTOCOL or c == ME_PROTOCOL or c == FUSION_PROTOCOL or c == MATRIX_PROTOCOL) then
         remember(a, b, c)
         onReply(a, b)
         return true
@@ -733,7 +740,7 @@ end
 local function reactorEvents(id)
     local offset = 0
     while true do
-        local entry = reactors[id] or fusions[id] or storages[id]
+        local entry = reactors[id] or fusions[id] or storages[id] or matrices[id]
         local list = entry and type(entry.status.events) == "table" and entry.status.events or {}
         local lines = {}
         for _, event in ipairs(list) do
@@ -963,10 +970,11 @@ local function allMenu()
     for id in pairs(fusions) do everything[#everything + 1] = id end
     for id in pairs(displays) do everything[#everything + 1] = id end
     for id in pairs(storages) do everything[#everything + 1] = id end
+    for id in pairs(matrices) do everything[#everything + 1] = id end
     if #everything == 0 then return notify("Nothing found yet.") end
     local old = {}
     for _, id in ipairs(everything) do
-        local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id]
+        local entry = turtles[id] or reactors[id] or fusions[id] or displays[id] or storages[id] or matrices[id]
         if outdated(entry.status) then old[#old + 1] = id end
     end
     local logIds = {}
@@ -978,9 +986,11 @@ local function allMenu()
             reactorCount = reactorCount + 1
         end
     end
-    for id in pairs(storages) do
-        logIds[#logIds + 1] = id
-        storageCount = storageCount + 1
+    for _, group in ipairs({ storages, matrices }) do
+        for id in pairs(group) do
+            logIds[#logIds + 1] = id
+            storageCount = storageCount + 1
+        end
     end
     local displayCount = 0
     for _ in pairs(displays) do displayCount = displayCount + 1 end
@@ -994,7 +1004,7 @@ local function allMenu()
         { ("Upload diagnostics (%d)"):format(#everything), colors.lightBlue },
         { "Messages" },
     }
-    local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors"):format(#turtleIds, reactorCount), ("%d ME bridges %d displays"):format(storageCount, displayCount) }
+    local info = { ("Remote v%s"):format(version), ("%d turtles %d reactors"):format(#turtleIds, reactorCount), ("%d storage %d displays"):format(storageCount, displayCount) }
     local choice = choose("All devices", options, info)
     if choice == 1 then
         if #old == 0 then return notify("Everything is on v" .. version .. ".") end
@@ -1041,7 +1051,9 @@ local function changeGroup(first)
     DISPLAY_PROTOCOL = groupProtocol(DISPLAY_BASE)
     ME_PROTOCOL = groupProtocol(ME_BASE)
     FUSION_PROTOCOL = groupProtocol(FUSION_BASE)
+    MATRIX_PROTOCOL = groupProtocol(MATRIX_BASE)
     for id in pairs(fusions) do fusions[id] = nil end
+    for id in pairs(matrices) do matrices[id] = nil end
     for id in pairs(turtles) do turtles[id] = nil end
     for id in pairs(reactors) do reactors[id] = nil end
     for id in pairs(displays) do displays[id] = nil end
@@ -1137,7 +1149,7 @@ local function displayMenu(id)
             }
             if status.program == "display" then
                 table.insert(actions, 1, { "Show", function(target)
-                    local options = { "Turtles", "Reactors", "ME" }
+                    local options = { "Turtles", "Power", "ME" }
                     local keys = { "turtles", "fission", "me" }
                     local picked = choose("Show on " .. nameOf(target), options)
                     if picked then startJob(target, "view", { value = keys[picked] }, "show " .. keys[picked]) end
@@ -1194,8 +1206,32 @@ end
 local function meIds()
     local ids = {}
     for id in pairs(storages) do ids[#ids + 1] = id end
+    for id in pairs(matrices) do ids[#ids + 1] = id end
     table.sort(ids, function(x, y) return nameOf(x) < nameOf(y) end)
     return ids
+end
+
+local function matrixState(entry)
+    local quiet = os.clock() - entry.seen
+    if quiet > ME_OFFLINE then return ("no signal %dm"):format(math.floor(quiet / 60)), colors.gray end
+    local status = entry.status
+    local m = status.matrix or {}
+    if not m.online then return "not found", colors.gray end
+    return pct(m.energy), status.stateColor or colors.white
+end
+
+local function drawMatrixRow(id, row, bg, selectedRow)
+    local entry = matrices[id]
+    local status = entry.status
+    local m = status.matrix or {}
+    local state, color = matrixState(entry)
+    local name = nameOf(id) .. (outdated(status) and "*" or "")
+    writeAt(1, row, name:sub(1, w - #state - 1), selectedRow and accentFg or colors.white, bg)
+    writeAt(w - #state + 1, row, state, selectedRow and accentFg or color, bg)
+    local detail = (" In %s Out %s"):format(short(m.input), short(m.output))
+    local job = activeJob(id)
+    if job then detail = " " .. job.label .. "..." end
+    writeAt(1, row + 1, detail, job and colors.yellow or (selectedRow and accentFg or colors.lightGray), bg)
 end
 
 local function rowText(label, value)
@@ -1384,10 +1420,56 @@ local function meMenu(id)
     end
 end
 
+local function matrixMenu(id)
+    local function info()
+        local entry = matrices[id]
+        if not entry then return { "unknown matrix" } end
+        local status = entry.status
+        local m = status.matrix or {}
+        local quiet = os.clock() - entry.seen > ME_OFFLINE
+        local lines = { { quiet and "no signal" or tostring(status.state or "?"), quiet and colors.gray or (status.stateColor or colors.white) } }
+        if m.online then
+            lines[#lines + 1] = { ("Stored %s of %s FE"):format(short(m.stored), short(m.capacity)) }
+            lines[#lines + 1] = { ("In %s Out %s FE/t"):format(short(m.input), short(m.output)) }
+            local net = m.net or ((m.input or 0) - (m.output or 0))
+            lines[#lines + 1] = { ("Net %s%s FE/t"):format(net >= 0 and "+" or "", short(net)), net >= 0 and colors.lime or colors.orange }
+            lines[#lines + 1] = { ("%s cells %s providers"):format(tostring(m.cells), tostring(m.providers)), colors.lightGray }
+        elseif status.detail then
+            for _, line in ipairs(wrap(status.detail, w)) do lines[#lines + 1] = { line, colors.lightGray } end
+        end
+        if outdated(status) then lines[#lines + 1] = { ("v%s (outdated)"):format(tostring(status.version)), colors.orange } end
+        return jobLine(id, lines)
+    end
+    while true do
+        local actions
+        local function options()
+            local status = matrices[id] and matrices[id].status or {}
+            actions = {
+                { ("Warn below: %s"):format(pct(status.lowWarn)), function()
+                    local value = tonumber(ask("Warn below", "percent, e.g. 10"))
+                    if value then startJob(id, "set", { key = "lowWarn", value = value }, "warn below " .. value .. "%") end
+                end },
+                { "Events", function() reactorEvents(id) end },
+                { "Upload log", function() startJob(id, "log", nil, "log") end },
+                { "Rename", function() rename(id) end },
+                { outdated(status) and ("Update to v" .. version) or "Update", function() startJob(id, "update") end, outdated(status) and colors.orange or nil },
+                { "Reboot", function() startJob(id, "reboot") end },
+            }
+            local list = {}
+            for _, action in ipairs(actions) do list[#list + 1] = { action[1], action[3] } end
+            return list
+        end
+        local choice = choose(nameOf(id), options, info)
+        if not choice then return end
+        if actions[choice] then actions[choice][2]() end
+    end
+end
+
 local function deviceInfo(id)
     if reactors[id] then return "fission", reactors[id], reactorState(reactors[id]) end
     if fusions[id] then return "fusion", fusions[id], fusionState(fusions[id]) end
     if storages[id] then return "mebridge", storages[id], meState(storages[id]) end
+    if matrices[id] then return "matrix", matrices[id], matrixState(matrices[id]) end
     if displays[id] then return "display", displays[id], displayState(displays[id]) end
     return "turtle", turtles[id], stateOf(turtles[id])
 end
@@ -1399,7 +1481,7 @@ end
 function collectDiag()
     if not (config and type(config.diagText) == "function" and type(config.pasteText) == "function") then return notify("Update the remote first (U).") end
     local ids = {}
-    for _, group in ipairs({ reactors, fusions, storages, turtles, displays }) do
+    for _, group in ipairs({ reactors, fusions, storages, matrices, turtles, displays }) do
         local list = {}
         for id in pairs(group) do list[#list + 1] = id end
         table.sort(list, function(x, y) return nameOf(x) < nameOf(y) end)
@@ -1484,6 +1566,8 @@ local function openDevice(id)
         displayMenu(id)
     elseif storages[id] then
         meMenu(id)
+    elseif matrices[id] then
+        matrixMenu(id)
     else
         turtleMenu(id)
     end
@@ -1582,6 +1666,10 @@ local CATEGORIES = {
                     usage = usage + (turbine.usage or 0)
                 end
             end
+            for _, entry in pairs(matrices) do
+                local m = entry.status.matrix
+                if m and m.online and os.clock() - entry.seen <= ME_OFFLINE then usage = m.output or usage end
+            end
             local net = production - usage
             return ("%s/%s net %s%s FE/t"):format(short(production), short(usage), net >= 0 and "+" or "", short(net)),
                 net >= 0 and colors.lime or colors.orange
@@ -1589,8 +1677,15 @@ local CATEGORIES = {
     },
     {
         title = "Storage", ids = meIds,
-        state = function(id) return meState(storages[id]) end,
+        state = function(id)
+            if matrices[id] then return matrixState(matrices[id]) end
+            return meState(storages[id])
+        end,
         extra = function(ids)
+            for _, id in ipairs(ids) do
+                local m = matrices[id] and matrices[id].status.matrix
+                if m and m.online then return ("Battery %s  %s FE"):format(pct(m.energy), short(m.stored)), colors.lightGray end
+            end
             local entry = storages[ids[1]]
             local storage = entry and entry.status.storage or {}
             if #ids == 1 then
@@ -1647,6 +1742,8 @@ local function drawList(ids, selected, title)
             drawDisplayRow(id, row, bg, i == selected)
         elseif storages[id] then
             drawMeRow(id, row, bg, i == selected)
+        elseif matrices[id] then
+            drawMatrixRow(id, row, bg, i == selected)
         else
             local entry = turtles[id]
             local status = entry.status

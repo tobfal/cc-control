@@ -162,9 +162,9 @@ The safety checks start right after boot, before the update check and before the
 
 The turbine has no method for its output, so the computer works it out: usage = power produced minus the change of the turbine's stored energy, averaged over 5 seconds. It is shown as "used" on the computer, "Prod / Used / Net" in the remote and "Usage" and "Net" in the title line of the display. It only counts power taken from the turbine itself, not from an energy cube or induction matrix behind it.
 
-### Induction matrix
+### Matrix on the reactor computer
 
-A Mekanism induction matrix whose Induction Port is connected with a wired modem to the fission or the fusion computer is read as well: fill level, stored energy and capacity, last input and output per tick, transfer cap, cells and providers. The values go out in the status (`matrix`), into the diagnostics and the gateway details ("battery ..."). The display takes the matrix output as the power usage and input minus output as net, which is exact when one power network leads from the reactors into the matrix and a second one from the matrix to all consumers.
+The usual way is a computer of its own for the matrix (see [induction matrix](#induction-matrix)). An Induction Port that is connected with a wired modem to the fission or the fusion computer is read there as well: the values go out in its status (`matrix`), into the diagnostics and the gateway details ("battery ..."), and the power display uses them when no matrix computer answers.
 
 ### Backup for fusion
 
@@ -210,15 +210,27 @@ Keys on the computer: R injection rate, S start, X stop, I fire laser, F save fu
 
 Fusion reactors use the rednet protocol `fusion` (or `fusion:<group>`) and broadcast `{ type = "status", kind = "fusion", state, detail, target, stopped, throttled, saveFuel, fusion, turbine, events, ... }` every second and right after every command. Commands: `status`, `start`, `stop`, `injection` (`value`, aliases `rate` and `burn`), `laser` (alias `ignite`, `force`), `set` (`key`, `value`), `config`, `name`, `update`, `reboot`, `log`, `diag`. In the remote they are listed under Reactors next to the fission reactor, with start, fire laser (while not ignited, with the laser charge), injection rate, save fuel, limits, events, log, rename, update and reboot. While it burns, stop is the last entry and asks first, with "No" preselected, since a stopped reactor needs a new hohlraum.
 
-## Fission display
+## Power display
 
-The fission view of the [display](#display) (the "Reactors" box in the view chooser) shows every fission and fusion reactor of the group, fusion first, one below the other (5x3 monitor or bigger is best):
+The power view of the [display](#display) (key `fission`, `reactor` still works as a name, "Power" in the view chooser) shows the whole power setup (5x3 monitor or bigger is best):
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display fission
 ```
 
-The title line adds up the production of all reactors and shows the power usage, the net result and the battery, since they belong to the whole network and not to one reactor. With an [induction matrix](#induction-matrix) they come from the matrix; without one and without a fusion reactor the usage is the one measured at the fission turbine ([power usage](#power-usage)), and with a fusion reactor but no matrix no usage is shown. Each reactor gets a bar with its name and state in color (red blinking on SCRAM) and what it is waiting for, then three panels and graphs (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) next to its event list. A fission reactor shows reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and turbine energy. A fusion reactor shows plasma, ignition and case temperature, injection and cooling, then hohlraum, deuterium, tritium and D-T fuel, then production and the laser, with graphs for plasma and case temperature, injection and production. When the monitor is too small for all of them (about 17 lines per reactor), tap `< 1/2 >` in the title to page. The display only shows, control the reactor with the remote or its computer. Keys on the computer: Q quits, U updates now, G changes the group.
+The top row has four boxes: production of all reactors, usage, net and the battery with a fill bar. With an [induction matrix](#induction-matrix) the usage is the matrix output and net is input minus output, with the time until the battery is full or empty; without one and without a fusion reactor the usage is the one measured at the fission turbine ([power usage](#power-usage)), and with a fusion reactor but no matrix no usage is shown. Below are graphs for production, usage and battery fill (sampled every 10 seconds, kept 2 hours and saved to `/reactordisplay.dat`) and one card per reactor, fusion first: name, state in color (red blinking on SCRAM), production and the main values (fission burn rate, temperature, damage, fuel, waste and turbine energy; fusion injection, plasma, case, fuel and laser) with a production graph. Tap a card for the details of that reactor, `[ Back ]` in the title goes back. The details show the state and what the reactor waits for, three panels and four graphs next to its event list: reactor, boiler and turbine with all values and fill bars, graphs for temperature, burn rate, production and turbine energy for a fission reactor; plasma, ignition and case temperature, injection and cooling, then hohlraum, deuterium, tritium and D-T fuel, then production and the laser, with graphs for plasma and case temperature, injection and production for a fusion reactor. The display only shows, control the reactors with the remote or their computers. Keys on the computer: Q quits, U updates now, G changes the group.
+
+## Induction matrix
+
+A computer with a wired modem on an Induction Port of a Mekanism induction matrix and a wireless or ender modem watches the battery:
+
+```
+wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 matrix
+```
+
+It reads fill level, stored energy and capacity, the last input and output per tick, transfer cap, size, cells and providers. States: `CHARGING`, `DISCHARGING`, `IDLE`, `FULL`, `LOW` (below "Warn below", default 10 %, orange, gateway alarm) and `EMPTY` (red, gateway alarm); `NOT FOUND` while no port is connected. The detail says how long until the matrix is full or empty. Events (found, lost, low, empty, full, ok again) go to `/matrix.log`, the values every 10 seconds to `/matrix_data.csv`. It uses the rednet protocol `matrix` (or `matrix:<group>`) and broadcasts `{ type = "status", kind = "matrix", state, detail, matrix, lowWarn, events, ... }` every 2 seconds and right after every command. Commands: `status`, `set` (`lowWarn`), `config`, `name`, `update`, `reboot`, `log`, `diag`. Keys on the computer: W warn level, P upload log, N name, G group, U update. In the remote it is listed under Storage with its fill level.
+
+The usage is exact when one power network leads from the reactors into the matrix and a second one from the matrix to all consumers (for example two Flux Networks), because then the matrix output is everything that is used.
 
 ## ME bridge
 
@@ -265,7 +277,7 @@ The top shows the state, below are panels for energy (stored, input, usage, net,
 
 ## Display
 
-One program for every monitor computer (advanced monitor plus wireless or ender modem). It shows one of three views: `turtles` (the [dashboard](#dashboard)), `fission` ([fission display](#fission-display), `reactor` still works as a name) or `me` ([ME display](#me-display)). The view is kept in the setting `display.view` and survives restarts. To change it, tap `[ View ]` in the title line of the monitor (or press V on the computer) and tap one of the three boxes, or press 1, 2 or 3; without a choice the old view comes back after 60 seconds. The remote ("Show" in the display menu) and the web gateway (`<display> view fission`) change it as well. Only the chosen view runs, so a display costs the same as before and adds no load on reactors or ME bridges, which broadcast their status anyway.
+One program for every monitor computer (advanced monitor plus wireless or ender modem). It shows one of three views: `turtles` (the [dashboard](#dashboard)), `fission` ([power display](#power-display), `reactor` still works as a name) or `me` ([ME display](#me-display)). The view is kept in the setting `display.view` and survives restarts. To change it, tap `[ View ]` in the title line of the monitor (or press V on the computer) and tap one of the three boxes, or press 1, 2 or 3; without a choice the old view comes back after 60 seconds. The remote ("Show" in the display menu) and the web gateway (`<display> view fission`) change it as well. Only the chosen view runs, so a display costs the same as before and adds no load on reactors or ME bridges, which broadcast their status anyway.
 
 ```
 wget run https://raw.githubusercontent.com/tobfal/cc-control/main/install.lua?t=1 display [turtles|fission|me]

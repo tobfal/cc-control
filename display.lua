@@ -1,6 +1,6 @@
 local VIEWS = {
     { key = "turtles", file = "/dashboard.lua", label = "Turtles", hint = "mining turtles, ores, fuel" },
-    { key = "fission", file = "/reactordisplay.lua", label = "Reactors", hint = "fission and fusion reactors" },
+    { key = "fission", file = "/reactordisplay.lua", label = "Power", hint = "battery, usage and reactors" },
     { key = "me", file = "/medisplay.lua", label = "ME", hint = "ME storage, energy, turtle chest" },
 }
 local CHOOSE_SECONDS = 60

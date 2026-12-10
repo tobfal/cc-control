@@ -22,6 +22,8 @@ local leaveView
 
 local BASE_PROTOCOL = "reactor"
 local FUSION_BASE = "fusion"
+local MATRIX_BASE = "matrix"
+local matrices = {}
 local PREFIX = "reactordisplay."
 local SAMPLE_SECONDS = 10
 local HISTORY_SIZE = 720
@@ -84,7 +86,8 @@ local mw, mh = monitor.getSize()
 local win = window.create(monitor, 1, 1, mw, mh, false)
 
 local reactors = {}
-local page = 1
+local selected
+local powerHistory = {}
 local buttons = {}
 local blink = false
 
@@ -93,6 +96,7 @@ local function saveData()
     if not file then return end
     local history = {}
     for id, entry in pairs(reactors) do history[id] = entry.history end
+    history.power = powerHistory
     file.write(textutils.serialize(history, { compact = true }))
     file.close()
 end
@@ -105,11 +109,19 @@ local function loadData()
     file.close()
     if type(history) ~= "table" then return end
     for id, list in pairs(history) do
-        if type(list) == "table" then reactors[id] = { history = list, seen = 0 } end
+        if id == "power" then
+            if type(list) == "table" then powerHistory = list end
+        elseif type(list) == "table" then
+            reactors[id] = { history = list, seen = 0 }
+        end
     end
 end
 
 local function remember(id, message)
+    if type(message) == "table" and message.type == "status" and message.kind == "matrix" then
+        matrices[id] = { status = message, seen = now() }
+        return true
+    end
     if type(message) ~= "table" or message.type ~= "status" or (message.kind ~= "reactor" and message.kind ~= "fusion") then return false end
     local entry = reactors[id]
     if not entry then
@@ -500,85 +512,211 @@ local function drawSection(id, entry, y, h)
     end
 end
 
-local SECTION_MIN = 17
+local function totals()
+    local result = { production = 0, reactors = 0 }
+    local fusionSeen, turbineUsage = false, nil
+    for id, entry in pairs(reactors) do
+        if entry.status and now() - entry.seen <= OFFLINE_SECONDS then
+            result.reactors = result.reactors + 1
+            result.production = result.production + powerOf(entry)
+            local t = entry.status.turbine or {}
+            if entry.kind == "fusion" then fusionSeen = true end
+            if entry.kind ~= "fusion" and t.online and type(t.usage) == "number" then turbineUsage = (turbineUsage or 0) + t.usage end
+            local m = entry.status.matrix
+            if not result.matrix and type(m) == "table" and m.online then result.matrix = m end
+        end
+    end
+    for _, entry in pairs(matrices) do
+        local own = entry.status.matrix
+        if now() - entry.seen <= OFFLINE_SECONDS and type(own) == "table" and own.online then result.matrix = own end
+    end
+    local m = result.matrix
+    if m then
+        result.usage = m.output
+        result.net = (m.input or 0) - (m.output or 0)
+        result.source = "battery output"
+    elseif not fusionSeen and turbineUsage then
+        result.usage = turbineUsage
+        result.net = result.production - turbineUsage
+        result.source = "fission turbine"
+    end
+    return result
+end
+
+local function recordPower(sum)
+    if sum.reactors == 0 then return end
+    local last = powerHistory[#powerHistory]
+    if last and now() - last.t < SAMPLE_SECONDS then return end
+    powerHistory[#powerHistory + 1] = {
+        t = now(), production = sum.production, usage = sum.usage or 0,
+        battery = sum.matrix and type(sum.matrix.energy) == "number" and sum.matrix.energy * 100 or 0,
+    }
+    if #powerHistory > HISTORY_SIZE then table.remove(powerHistory, 1) end
+end
+
+local function signed(value)
+    if type(value) ~= "number" then return "?" end
+    return (value >= 0 and "+" or "") .. short(value)
+end
+
+local function drawTitle(title, back)
+    fill(1, 1, mw, 1, colors.blue)
+    text(2, 1, title, colors.white, colors.blue)
+    local right = ("display v%s  %s "):format(version, localDate("%H:%M"))
+    text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
+    viewButton(mw - #right - 9, 1, colors.blue)
+    if back then
+        local label = "[ Back ]"
+        local x = mw - #right - (host and 20 or 10)
+        text(x, 1, label, colors.yellow, colors.blue)
+        buttons[#buttons + 1] = { x1 = x, y1 = 1, x2 = x + #label - 1, y2 = 1, action = function() selected = nil end }
+    end
+end
+
+local function box(x, y, w, label, value, color, sub, subColor)
+    text(x, y, clip(label, w), colors.lightGray)
+    text(x, y + 1, clip(value, w), color or colors.white)
+    if sub then text(x, y + 2, clip(sub, w), subColor or colors.gray) end
+end
+
+local function drawSummary(sum, y)
+    local gap = 2
+    local w = math.floor((mw - 2 - gap * 3) / 4)
+    local x = 2
+    box(x, y, w, "PRODUCTION", short(sum.production) .. " FE/t", colors.lime, ("%d reactor%s"):format(sum.reactors, sum.reactors == 1 and "" or "s"))
+    x = x + w + gap
+    if sum.usage then
+        box(x, y, w, "USAGE", short(sum.usage) .. " FE/t", colors.orange, "from " .. sum.source)
+    else
+        box(x, y, w, "USAGE", "?", colors.gray, "needs an induction matrix")
+    end
+    x = x + w + gap
+    local m = sum.matrix
+    local sub
+    if m and type(sum.net) == "number" and type(m.stored) == "number" and type(m.capacity) == "number" then
+        if sum.net > 0 and m.capacity > m.stored then
+            sub = "full in " .. duration((m.capacity - m.stored) / sum.net / 20)
+        elseif sum.net < 0 then
+            sub = "empty in " .. duration(m.stored / -sum.net / 20)
+        else
+            sub = "steady"
+        end
+    end
+    box(x, y, w, "NET", sum.net and (signed(sum.net) .. " FE/t") or "?", sum.net and (sum.net >= 0 and colors.lime or colors.red) or colors.gray, sub,
+        sum.net and sum.net < 0 and colors.orange or colors.gray)
+    x = x + w + gap
+    if m then
+        local low = type(m.energy) == "number" and m.energy < 0.1
+        row(x, y, w, "BATTERY", pct(m.energy), low and colors.orange or colors.white)
+        bar(x, y + 1, w, m.energy, low and colors.orange or colors.cyan)
+        text(x, y + 2, clip(("%s of %s FE"):format(short(m.stored), short(m.capacity)), w), colors.gray)
+    else
+        box(x, y, w, "BATTERY", "not connected", colors.gray, "wired modem on an induction port")
+    end
+end
+
+local function cardRow(x, y, w, label, value, color)
+    row(x + 1, y, w - 2, label, value, color)
+end
+
+local function drawCard(id, entry, x, y, w, h)
+    local status = entry.status
+    local state, color, fg = stateColors(entry)
+    fill(x, y, w, h, colors.black)
+    fill(x, y, w, 1, color)
+    local kind = entry.kind == "fusion" and "fusion" or "fission"
+    text(x + 1, y, clip(status.label or ("Reactor #" .. id), w - #kind - 3), fg, color)
+    text(x + w - #kind - 1, y, kind, fg, color)
+    text(x + 1, y + 1, clip(state, w - 2), color == colors.black and colors.red or color)
+    local ly = y + 3
+    local function add(label, value, valueColor)
+        if ly <= y + h - 2 then cardRow(x, ly, w, label, value, valueColor) end
+        ly = ly + 1
+    end
+    add("Production", short(powerOf(entry)) .. " FE/t", colors.lime)
+    if entry.kind == "fusion" then
+        local f, l = status.fusion or {}, status.laser or {}
+        add("Injection", ("%s (target %s)"):format(short(f.injection), short(status.target)))
+        add("Plasma", kelvin(f.plasma), f.ignited and colors.white or colors.lightGray)
+        add("Case", kelvin(f.case))
+        add("Fuel D / T / DT", ("%s / %s / %s"):format(pct(f.deuterium), pct(f.tritium), pct(f.dtFuel)))
+        if l.online then add("Laser", pct(l.filled)) end
+    else
+        local r, t = status.reactor or {}, status.turbine or {}
+        add("Burn rate", ("%s / %s mB/t"):format(short(r.actual), short(r.maxBurn)))
+        add("Temperature", kelvin(r.temp), type(r.temp) == "number" and r.temp >= 1000 and colors.red or colors.white)
+        add("Damage", short(r.damage) .. "%", (r.damage or 0) > 0 and colors.red or colors.lime)
+        add("Fuel / Waste", pct(r.fuel) .. " / " .. pct(r.waste))
+        add("Turbine energy", pct(t.energy))
+    end
+    if status.detail and ly <= y + h - 2 then
+        text(x + 1, ly, clip(status.detail, w - 2), colors.lightGray)
+        ly = ly + 1
+    end
+    local free = y + h - 2 - ly
+    if free >= 4 then graph(x + 1, ly + 1, w - 2, free, entry.history, "production", colors.lime, "Production", " FE/t") end
+    local footer = ("v%s  tap for details"):format(tostring(status.version or "?"))
+    text(x + 1, y + h - 1, clip(footer, w - 2), colors.gray)
+    buttons[#buttons + 1] = { x1 = x, y1 = y, x2 = x + w - 1, y2 = y + h - 1, action = function() selected = id end }
+end
+
+local function drawOverview(sum)
+    drawTitle("Power")
+    local ids = sortedIds()
+    if #ids == 0 then
+        text(2, 3, "Waiting for a fission or fusion reactor...", colors.lightGray)
+        local group = settings.get("strip.group")
+        text(2, 5, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
+        return
+    end
+    drawSummary(sum, 3)
+    local gy = 7
+    local cardsMin = 11
+    local graphH = math.max(0, math.min(14, mh - gy - cardsMin - 1))
+    if graphH >= 4 then
+        local gap = 2
+        local gw = math.floor((mw - 2 - gap * 2) / 3)
+        graph(2, gy, gw, graphH, powerHistory, "production", colors.lime, "Production", " FE/t")
+        graph(2 + gw + gap, gy, gw, graphH, powerHistory, "usage", colors.orange, "Usage", " FE/t")
+        graph(2 + (gw + gap) * 2, gy, gw, graphH, powerHistory, "battery", colors.cyan, "Battery", "%", 100)
+        gy = gy + graphH + 1
+    end
+    local columns = math.max(1, math.min(#ids, math.floor((mw + 1) / 34)))
+    local cardW = math.floor((mw + 1) / columns) - 1
+    local rowsNeeded = math.ceil(#ids / columns)
+    local cardH = math.max(cardsMin, math.floor((mh - gy + 1) / rowsNeeded) - 1)
+    local hidden = 0
+    for i, id in ipairs(ids) do
+        local col = (i - 1) % columns
+        local r = math.floor((i - 1) / columns)
+        local x = 1 + col * (cardW + 1)
+        local y = gy + r * (cardH + 1)
+        if y + cardH - 1 <= mh then
+            drawCard(id, reactors[id], x, y, cardW, cardH)
+        else
+            hidden = hidden + 1
+        end
+    end
+    if hidden > 0 then text(2, mh, (" +%d more reactors "):format(hidden), colors.black, colors.orange) end
+end
+
+local function drawDetail(id)
+    local entry = reactors[id]
+    if not entry or not entry.status then
+        selected = nil
+        return false
+    end
+    drawTitle(entry.status.label or ("Reactor #" .. id), true)
+    drawSection(id, entry, 2, mh - 1)
+    return true
+end
 
 local function draw()
     buttons = {}
     win.setVisible(false)
     win.setBackgroundColor(colors.black)
     win.clear()
-    local ids = sortedIds()
-    fill(1, 1, mw, 1, colors.blue)
-    local total, usage, matrix, fusionSeen = 0, nil, nil, false
-    for _, id in ipairs(ids) do
-        local entry = reactors[id]
-        if now() - entry.seen <= OFFLINE_SECONDS then
-            total = total + powerOf(entry)
-            local t = entry.status.turbine or {}
-            if entry.kind == "fusion" then fusionSeen = true end
-            if entry.kind ~= "fusion" and t.online and type(t.usage) == "number" then usage = (usage or 0) + t.usage end
-            local m = entry.status.matrix
-            if not matrix and type(m) == "table" and m.online then matrix = m end
-        end
-    end
-    local net
-    if matrix then
-        usage = matrix.output
-        net = (matrix.input or 0) - (matrix.output or 0)
-    elseif fusionSeen then
-        usage = nil
-    elseif usage then
-        net = total - usage
-    end
-    local title = "Reactors"
-    text(2, 1, title, colors.white, colors.blue)
-    if #ids > 0 then
-        local parts = { { ("%d  "):format(#ids), colors.white }, { "Production ", colors.lightGray }, { short(total) .. " FE/t  ", colors.lime } }
-        if usage then
-            parts[#parts + 1] = { "Usage ", colors.lightGray }
-            parts[#parts + 1] = { short(usage) .. " FE/t  ", colors.orange }
-        end
-        if net then
-            parts[#parts + 1] = { "Net ", colors.lightGray }
-            parts[#parts + 1] = { (net >= 0 and "+" or "") .. short(net) .. " FE/t  ", net >= 0 and colors.lime or colors.red }
-        end
-        if matrix then
-            local low = type(matrix.energy) == "number" and matrix.energy < 0.1
-            parts[#parts + 1] = { "Battery ", colors.lightGray }
-            parts[#parts + 1] = { pct(matrix.energy) .. " " .. short(matrix.stored) .. " FE", low and colors.orange or colors.white }
-        end
-        local x = #title + 4
-        for _, part in ipairs(parts) do
-            text(x, 1, part[1], part[2], colors.blue)
-            x = x + #part[1]
-        end
-        title = (" "):rep(x - 4)
-    end
-    local right = ("display v%s  %s "):format(version, localDate("%H:%M"))
-    text(mw - #right + 1, 1, right, colors.lightGray, colors.blue)
-    viewButton(mw - #right - 9, 1, colors.blue)
-    if #ids == 0 then
-        text(2, 3, "Waiting for a fission or fusion reactor...", colors.lightGray)
-        local group = settings.get("strip.group")
-        text(2, 5, "Group: " .. ((group and group ~= "") and group or "public"), colors.gray)
-        win.setVisible(true)
-        return
-    end
-    local perPage = math.max(1, math.floor((mh - 1) / SECTION_MIN))
-    local pages = math.ceil(#ids / perPage)
-    page = math.max(1, math.min(page, pages))
-    if pages > 1 then
-        local label = ("< %d/%d >"):format(page, pages)
-        local x = #title + 4
-        text(x, 1, label, colors.yellow, colors.blue)
-        buttons[#buttons + 1] = { x1 = x, y1 = 1, x2 = x + #label - 1, y2 = 1, action = function() page = page % pages + 1 end }
-    end
-    local shown = {}
-    for i = (page - 1) * perPage + 1, math.min(#ids, page * perPage) do shown[#shown + 1] = ids[i] end
-    local sectionH = math.floor((mh - 1) / #shown)
-    for i, id in ipairs(shown) do
-        drawSection(id, reactors[id], 2 + (i - 1) * sectionH, sectionH - (i < #shown and 1 or 0))
-    end
+    if not (selected and drawDetail(selected)) then drawOverview(totals()) end
     win.setVisible(true)
 end
 
@@ -614,9 +752,11 @@ local function diagText()
         end },
         { "devices seen", function()
             local lines = {}
-            for id, entry in pairs(reactors) do
-                local status = entry.status or {}
-                lines[#lines + 1] = ("#%d %s v%s %s, last seen %ds ago"):format(id, tostring(status.label), tostring(status.version), tostring(status.state), math.floor(now() - (entry.seen or 0)))
+            for _, list in ipairs({ reactors, matrices }) do
+                for id, entry in pairs(list) do
+                    local status = entry.status or {}
+                    lines[#lines + 1] = ("#%s %s v%s %s, last seen %ds ago"):format(tostring(id), tostring(status.label), tostring(status.version), tostring(status.state), math.floor(now() - (entry.seen or 0)))
+                end
             end
             table.sort(lines)
             return lines
@@ -680,6 +820,7 @@ end
 local function poll()
     rednet.broadcast({ type = "command", command = "status" }, protocol())
     rednet.broadcast({ type = "command", command = "status" }, protocol(FUSION_BASE))
+    rednet.broadcast({ type = "command", command = "status" }, protocol(MATRIX_BASE))
 end
 
 loadData()
@@ -693,7 +834,7 @@ draw()
 while true do
     local event, a, b, c = os.pullEvent()
     local started = os.clock()
-    if event == "rednet_message" and (c == protocol() or c == protocol(FUSION_BASE)) then
+    if event == "rednet_message" and (c == protocol() or c == protocol(FUSION_BASE) or c == protocol(MATRIX_BASE)) then
         remember(a, b)
     elseif event == "rednet_message" and c == displayProtocol() then
         handleDisplay(a, b)
@@ -702,6 +843,7 @@ while true do
         tickStarted = os.clock()
         ticks = ticks + 1
         blink = not blink
+        recordPower(totals())
         if ticks % DISPLAY_SECONDS == 0 then rednet.broadcast(displayStatus(), displayProtocol()) end
         if ticks % 10 == 0 then poll() end
         if ticks % 60 == 0 then saveData() end
@@ -746,6 +888,7 @@ while true do
         settings.set("strip.group", read() or "")
         settings.save()
         reactors = {}
+        matrices = {}
         poll()
         draw()
     end

@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.30.0"
+config.version = "1.31.0"
 
 config.defaults = {
     branches = 10,
@@ -95,6 +95,7 @@ config.programs = {
     reactor = { "config.lua", "fission.lua", "reactor.lua" },
     fission = { "config.lua", "fission.lua" },
     fusion = { "config.lua", "fusion.lua" },
+    matrix = { "config.lua", "matrix.lua" },
     reactordisplay = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },
     mebridge = { "config.lua", "mebridge.lua" },
     medisplay = { "config.lua", "display.lua", "dashboard.lua", "reactordisplay.lua", "medisplay.lua" },

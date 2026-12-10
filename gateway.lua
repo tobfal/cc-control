@@ -3,11 +3,11 @@ local function localDate(format)
     if timeOk and type(timeConfig) == "table" and type(timeConfig.date) == "function" then return timeConfig.date(format) end
     return os.date("!" .. format, math.floor(os.epoch("local") / 1000))
 end
-local BASES = { turtle = "stripminer", reactor = "reactor", fusion = "fusion", display = "display", me = "me" }
-local KINDS = { "reactor", "fusion", "me", "turtle", "display" }
+local BASES = { turtle = "stripminer", reactor = "reactor", fusion = "fusion", matrix = "matrix", display = "display", me = "me" }
+local KINDS = { "reactor", "fusion", "matrix", "me", "turtle", "display" }
 local PREFIX = "gateway."
 local SERVER = "https://ntfy.sh"
-local OFFLINE = { turtle = 180, reactor = 30, fusion = 30, me = 60, display = 300 }
+local OFFLINE = { turtle = 180, reactor = 30, fusion = 30, matrix = 30, me = 60, display = 300 }
 local LONG_COMMANDS = { log = 30, move = 120, gotoy = 300, update = 30, unload = 30, refuel = 30, find = 30, craft = 20, diag = 30, laser = 20, ignite = 20 }
 local ALWAYS_WAIT = { log = true, ores = true, config = true, diag = true }
 local POSITIONAL = {
@@ -383,6 +383,9 @@ local function deviceLine(id)
         local laser = type(status.laser) == "table" and status.laser or {}
         return ("%s, injection %s, plasma %sK, fuel D %s T %s DT %s, %s FE/t%s"):format(head, short(fusion.injection), short(fusion.plasma),
             pct(fusion.deuterium), pct(fusion.tritium), pct(fusion.dtFuel), short(power), laser.online and (", laser " .. pct(laser.filled)) or "")
+    elseif entry.kind == "matrix" then
+        local m = type(status.matrix) == "table" and status.matrix or {}
+        return ("%s, %s (%s FE), in %s out %s FE/t"):format(head, pct(m.energy), short(m.stored), short(m.input), short(m.output))
     elseif entry.kind == "me" then
         local storage = type(status.storage) == "table" and status.storage or {}
         local chest = type(status.chest) == "table" and status.chest or {}
@@ -465,6 +468,13 @@ local function detailText(id)
                 pct(turbine.energy), pct(turbine.steam))
         end
         matrixLine(status, lines)
+        lines[#lines + 1] = "events:"
+        eventLines(status, lines, 8)
+    elseif entry.kind == "matrix" then
+        if status.detail then lines[#lines + 1] = tostring(status.detail) end
+        matrixLine(status, lines)
+        local m = type(status.matrix) == "table" and status.matrix or {}
+        lines[#lines + 1] = ("size %sx%sx%s, warn below %s"):format(tostring(m.width), tostring(m.length), tostring(m.height), pct(status.lowWarn))
         lines[#lines + 1] = "events:"
         eventLines(status, lines, 8)
     elseif entry.kind == "me" then
@@ -731,6 +741,7 @@ local HELP = table.concat({
     "alerts on|off, alerts test: sends a test alarm",
     "Turtle: start [aside=<n>] (n blocks to the right first, negative = left), resume, pause, stop, home, unload, refuel, move <dir> <n>, gotoy <y>, set <key> <value>, config, log, update, reboot, name <new>",
     "Fission: start, stop, scram, burn <mB/t>, set <key> <value>, config, log, update, reboot",
+    "Matrix: set lowWarn <percent>, config, log, update, reboot",
     "Fusion: start, stop, injection <n> (even, 0 to 98), laser [force] (fires until it is ignited), set <key> <value>, config, log, update, reboot",
     "ME: find <text>, watch <item>, unwatch <item>, stock <item> <min> [batch], craft <item> <count>, chest <side>, fuel <keep> [item], log, update, reboot",
     "Display: view turtles|fission|me, update, reboot, name <new>",
@@ -825,7 +836,7 @@ local function problemOf(id)
         if status.phase == "waiting" then return "out of fuel", 4 end
     elseif entry.kind == "reactor" then
         if status.stateColor == colors.red then return tostring(status.state), 5 end
-    elseif entry.kind == "fusion" then
+    elseif entry.kind == "fusion" or entry.kind == "matrix" then
         if status.stateColor == colors.red then return tostring(status.state), 4 end
         if status.stateColor == colors.orange then return tostring(status.state), 3 end
     elseif entry.kind == "me" then

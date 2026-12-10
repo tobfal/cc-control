@@ -1,5 +1,5 @@
 local args = { ... }
-local programs = { remote = true, dashboard = true, fission = true, fusion = true, reactordisplay = true, mebridge = true, medisplay = true, gateway = true, display = true }
+local programs = { remote = true, dashboard = true, fission = true, fusion = true, matrix = true, reactordisplay = true, mebridge = true, medisplay = true, gateway = true, display = true }
 if args[1] == "reactor" then args[1] = "fission" end
 if args[1] == "display" and args[2] == "reactor" then args[2] = "fission" end
 local program = programs[args[1]] and args[1] or "turtle"
