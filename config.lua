@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.31.0"
+config.version = "1.31.1"
 
 config.defaults = {
     branches = 10,
@@ -146,6 +146,17 @@ local function readLocal(path)
     return content
 end
 
+local function olderVersion(a, b)
+    local pa, pb = {}, {}
+    for part in tostring(a):gmatch("%d+") do pa[#pa + 1] = tonumber(part) end
+    for part in tostring(b):gmatch("%d+") do pb[#pb + 1] = tonumber(part) end
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x < y end
+    end
+    return false
+end
+
 function config.update(program, force)
     local latest, err = config.latestVersion()
     if not latest and not force then return nil, err end
@@ -167,7 +178,7 @@ function config.update(program, force)
     if not ok then return nil, why end
     local loaded, fresh = pcall(chunks["config.lua"])
     if not loaded or type(fresh) ~= "table" then return nil, "broken file: config.lua" end
-    if latest and tostring(fresh.version) ~= latest then
+    if latest and not sha and olderVersion(fresh.version, latest) then
         return nil, ("GitHub sent config.lua %s instead of %s, try again in a few minutes"):format(tostring(fresh.version), latest)
     end
     local files = (type(fresh.fileList) == "function" and fresh.fileList(program)) or config.fileList(program)
