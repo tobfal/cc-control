@@ -154,6 +154,7 @@ end
 local function short(value)
     if type(value) ~= "number" then return "?" end
     local abs = math.abs(value)
+    if abs >= 1e12 then return ("%.2fT"):format(value / 1e12) end
     if abs >= 1e9 then return ("%.2fG"):format(value / 1e9) end
     if abs >= 1e6 then return ("%.2fM"):format(value / 1e6) end
     if abs >= 1e4 then return ("%.1fk"):format(value / 1e3) end
@@ -184,6 +185,7 @@ local function findDevices()
     devices.reactor = peripheral.find("fissionReactorLogicAdapter") or peripheral.find("fissionReactorPort")
     devices.boiler = peripheral.find("boilerValve")
     devices.turbine = peripheral.find("turbineValve")
+    devices.matrix = peripheral.find("inductionPort")
 end
 
 local function invoke(device, method, ...)
@@ -237,11 +239,19 @@ local FIELDS = {
     { "turbine", "stored", "getEnergy", toFE },
     { "turbine", "capacity", "getMaxEnergy", toFE },
     { "turbine", "steam", "getSteamFilledPercentage" },
+    { "matrix", "energy", "getEnergyFilledPercentage" },
+    { "matrix", "stored", "getEnergy", toFE },
+    { "matrix", "capacity", "getMaxEnergy", toFE },
+    { "matrix", "input", "getLastInput", toFE },
+    { "matrix", "output", "getLastOutput", toFE },
+    { "matrix", "transferCap", "getTransferCap", toFE },
+    { "matrix", "cells", "getInstalledCells" },
+    { "matrix", "providers", "getInstalledProviders" },
 }
 
 local function sample()
     local started = os.epoch("utc")
-    local result = { reactor = {}, boiler = {}, turbine = {} }
+    local result = { reactor = {}, boiler = {}, turbine = {}, matrix = {} }
     local tasks = {}
     for i, field in ipairs(FIELDS) do
         local group, key, method, convert = field[1], field[2], field[3], field[4]
@@ -257,6 +267,7 @@ local function sample()
     r.active = r.active == true
     b.online = b.boil ~= nil
     t.online = t.production ~= nil
+    result.matrix.online = result.matrix.capacity ~= nil
     result.sampleMs = os.epoch("utc") - started
     return result
 end
@@ -480,7 +491,7 @@ local function detailOf()
 end
 
 local function tick()
-    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.reactor.online and data.boiler.online and data.turbine.online) then
+    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.reactor.online and data.boiler.online and data.turbine.online and data.matrix.online) then
         findDevices()
     end
     data = sample()
@@ -692,7 +703,7 @@ local function diagText()
                 ("mode %s, state %s, detail %s"):format(mode, state, tostring(data and detailOf())),
                 "trip " .. config.serialize(trip),
                 "trips in window " .. #tripTimes .. ", seen " .. config.serialize(seen) .. ", missing since " .. config.serialize(missingSince),
-                ("devices reactor=%s boiler=%s turbine=%s, modem %s"):format(tostring(devices.reactor ~= nil), tostring(devices.boiler ~= nil), tostring(devices.turbine ~= nil), tostring(modemSide)),
+                ("devices reactor=%s boiler=%s turbine=%s matrix=%s, modem %s"):format(tostring(devices.reactor ~= nil), tostring(devices.boiler ~= nil), tostring(devices.turbine ~= nil), tostring(devices.matrix ~= nil), tostring(modemSide)),
                 "last error " .. tostring(lastError),
             }
         end },
@@ -704,7 +715,7 @@ local function diagText()
         { "current values", function()
             if not data then return "no data yet" end
             local lines = {}
-            for _, group in ipairs({ "reactor", "boiler", "turbine" }) do
+            for _, group in ipairs({ "reactor", "boiler", "turbine", "matrix" }) do
                 local keys = {}
                 for key in pairs(data[group]) do keys[#keys + 1] = key end
                 table.sort(keys)
@@ -809,6 +820,7 @@ local function statusMessage()
         reactor = data.reactor,
         boiler = data.boiler,
         turbine = data.turbine,
+        matrix = data.matrix.online and data.matrix or nil,
         events = sent,
         sampleMs = data.sampleMs,
         time = os.epoch("utc"),

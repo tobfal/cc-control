@@ -103,6 +103,7 @@ end
 local function short(value)
     if type(value) ~= "number" then return "?" end
     local abs = math.abs(value)
+    if abs >= 1e12 then return ("%.2fT"):format(value / 1e12) end
     if abs >= 1e9 then return ("%.2fG"):format(value / 1e9) end
     if abs >= 1e6 then return ("%.2fM"):format(value / 1e6) end
     if abs >= 1e4 then return ("%.1fk"):format(value / 1e3) end
@@ -136,6 +137,7 @@ local function findDevices()
     devices.turbine = peripheral.find("turbineValve")
     devices.laser = peripheral.find("laserAmplifier")
     devices.relay = peripheral.find("redstone_relay")
+    devices.matrix = peripheral.find("inductionPort")
 end
 
 local function invoke(device, method, ...)
@@ -211,6 +213,14 @@ local FIELDS = {
     { "laser", "filled", "getEnergyFilledPercentage" },
     { "laser", "minThreshold", "getMinThreshold", toFE },
     { "laser", "redstone", "getRedstoneMode" },
+    { "matrix", "energy", "getEnergyFilledPercentage" },
+    { "matrix", "stored", "getEnergy", toFE },
+    { "matrix", "capacity", "getMaxEnergy", toFE },
+    { "matrix", "input", "getLastInput", toFE },
+    { "matrix", "output", "getLastOutput", toFE },
+    { "matrix", "transferCap", "getTransferCap", toFE },
+    { "matrix", "cells", "getInstalledCells" },
+    { "matrix", "providers", "getInstalledProviders" },
 }
 
 local data
@@ -218,7 +228,7 @@ local cooled = false
 
 local function sample()
     local started = os.epoch("utc")
-    local result = { fusion = {}, turbine = {}, laser = {} }
+    local result = { fusion = {}, turbine = {}, laser = {}, matrix = {} }
     local tasks = {}
     for i, field in ipairs(FIELDS) do
         local group, key, method, convert, arg = field[1], field[2], field[3], field[4], field[5]
@@ -246,6 +256,7 @@ local function sample()
     cooled = f.cooled
     t.online = t.production ~= nil
     result.laser.online = result.laser.filled ~= nil or result.laser.energy ~= nil
+    result.matrix.online = result.matrix.capacity ~= nil
     result.sampleMs = os.epoch("utc") - started
     return result
 end
@@ -330,7 +341,7 @@ local function detailOf()
 end
 
 local function tick()
-    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.fusion.online and data.laser.online) then findDevices() end
+    if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.fusion.online and data.laser.online and data.matrix.online) then findDevices() end
     data = sample()
     local f = data.fusion
     if not f.online then return end
@@ -464,7 +475,7 @@ end
 local function valueLines()
     if not data then return { "no data yet" } end
     local lines = {}
-    for _, group in ipairs({ "fusion", "turbine", "laser" }) do
+    for _, group in ipairs({ "fusion", "turbine", "laser", "matrix" }) do
         local keys = {}
         for key in pairs(data[group]) do keys[#keys + 1] = key end
         table.sort(keys)
@@ -482,7 +493,7 @@ local function controlLines()
         ("state %s, detail %s"):format(state, tostring(data and detailOf())),
         ("target %d, stopped %s, throttled %s, lost %s, fuel low %s, water cooled %s"):format(target, tostring(stopped), tostring(throttled),
             tostring(lost), tostring(fuelLow), tostring(cooled)),
-        ("devices fusion=%s turbine=%s laser=%s relay=%s, modem %s, laser side %s"):format(tostring(devices.fusion ~= nil), tostring(devices.turbine ~= nil),
+        ("devices fusion=%s turbine=%s matrix=%s laser=%s relay=%s, modem %s, laser side %s"):format(tostring(devices.fusion ~= nil), tostring(devices.turbine ~= nil), tostring(devices.matrix ~= nil),
             tostring(devices.laser and peripheral.getName(devices.laser)), tostring(devices.relay and peripheral.getName(devices.relay)), tostring(modemSide),
             tostring(settings.get(PREFIX .. "laserSide"))),
         "last error " .. tostring(lastError),
@@ -688,6 +699,7 @@ local function statusMessage()
         fusion = data.fusion,
         turbine = data.turbine,
         laser = data.laser,
+        matrix = data.matrix.online and data.matrix or nil,
         events = sent,
         sampleMs = data.sampleMs,
         time = os.epoch("utc"),

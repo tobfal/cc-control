@@ -204,6 +204,7 @@ end
 local function short(value)
     if type(value) ~= "number" then return "?" end
     local abs = math.abs(value)
+    if abs >= 1e12 then return ("%.2fT"):format(value / 1e12) end
     if abs >= 1e9 then return ("%.2fG"):format(value / 1e9) end
     if abs >= 1e6 then return ("%.2fM"):format(value / 1e6) end
     if abs >= 1e4 then return ("%.1fk"):format(value / 1e3) end
@@ -508,25 +509,43 @@ local function draw()
     win.clear()
     local ids = sortedIds()
     fill(1, 1, mw, 1, colors.blue)
-    local total, usage = 0, nil
+    local total, usage, matrix, fusionSeen = 0, nil, nil, false
     for _, id in ipairs(ids) do
         local entry = reactors[id]
         if now() - entry.seen <= OFFLINE_SECONDS then
             total = total + powerOf(entry)
             local t = entry.status.turbine or {}
+            if entry.kind == "fusion" then fusionSeen = true end
             if entry.kind ~= "fusion" and t.online and type(t.usage) == "number" then usage = (usage or 0) + t.usage end
+            local m = entry.status.matrix
+            if not matrix and type(m) == "table" and m.online then matrix = m end
         end
+    end
+    local net
+    if matrix then
+        usage = matrix.output
+        net = (matrix.input or 0) - (matrix.output or 0)
+    elseif fusionSeen then
+        usage = nil
+    elseif usage then
+        net = total - usage
     end
     local title = "Reactors"
     text(2, 1, title, colors.white, colors.blue)
     if #ids > 0 then
         local parts = { { ("%d  "):format(#ids), colors.white }, { "Production ", colors.lightGray }, { short(total) .. " FE/t  ", colors.lime } }
         if usage then
-            local net = total - usage
             parts[#parts + 1] = { "Usage ", colors.lightGray }
             parts[#parts + 1] = { short(usage) .. " FE/t  ", colors.orange }
+        end
+        if net then
             parts[#parts + 1] = { "Net ", colors.lightGray }
-            parts[#parts + 1] = { (net >= 0 and "+" or "") .. short(net) .. " FE/t", net >= 0 and colors.lime or colors.red }
+            parts[#parts + 1] = { (net >= 0 and "+" or "") .. short(net) .. " FE/t  ", net >= 0 and colors.lime or colors.red }
+        end
+        if matrix then
+            local low = type(matrix.energy) == "number" and matrix.energy < 0.1
+            parts[#parts + 1] = { "Battery ", colors.lightGray }
+            parts[#parts + 1] = { pct(matrix.energy) .. " " .. short(matrix.stored) .. " FE", low and colors.orange or colors.white }
         end
         local x = #title + 4
         for _, part in ipairs(parts) do

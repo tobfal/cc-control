@@ -1,6 +1,6 @@
 local config = {}
 
-config.version = "1.29.1"
+config.version = "1.30.0"
 
 config.defaults = {
     branches = 10,

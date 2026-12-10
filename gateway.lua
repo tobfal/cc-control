@@ -170,6 +170,7 @@ local started = os.clock()
 local function short(value)
     if type(value) ~= "number" then return "?" end
     local abs = math.abs(value)
+    if abs >= 1e12 then return ("%.1fT"):format(value / 1e12) end
     if abs >= 1e9 then return ("%.1fG"):format(value / 1e9) end
     if abs >= 1e6 then return ("%.1fM"):format(value / 1e6) end
     if abs >= 1e4 then return ("%.0fk"):format(value / 1e3) end
@@ -412,6 +413,13 @@ local function eventLines(status, lines, count)
     end
 end
 
+local function matrixLine(status, lines)
+    local m = status.matrix
+    if type(m) ~= "table" or not m.online then return end
+    lines[#lines + 1] = ("battery %s (%s of %s FE), in %s FE/t, out %s FE/t, %s cells, %s providers (max %s FE/t)"):format(pct(m.energy), short(m.stored),
+        short(m.capacity), short(m.input), short(m.output), short(m.cells), short(m.providers), short(m.transferCap))
+end
+
 local function detailText(id)
     local entry = devices[id]
     local status = entry.status
@@ -433,6 +441,7 @@ local function detailText(id)
         lines[#lines + 1] = ("boiler %s of %s mB/t, water %s, steam %s"):format(short(boiler.boil), short(boiler.maxBoil), pct(boiler.water), pct(boiler.steam))
         lines[#lines + 1] = ("turbine %s of %s FE/t, energy %s (%s), steam %s"):format(short(turbine.production), short(turbine.maxProduction),
             pct(turbine.energy), short(turbine.stored), pct(turbine.steam))
+        matrixLine(status, lines)
         lines[#lines + 1] = "events:"
         eventLines(status, lines, 8)
     elseif entry.kind == "fusion" then
@@ -455,6 +464,7 @@ local function detailText(id)
             lines[#lines + 1] = ("turbine %s of %s FE/t, energy %s, steam %s"):format(short(turbine.production), short(turbine.maxProduction),
                 pct(turbine.energy), pct(turbine.steam))
         end
+        matrixLine(status, lines)
         lines[#lines + 1] = "events:"
         eventLines(status, lines, 8)
     elseif entry.kind == "me" then
