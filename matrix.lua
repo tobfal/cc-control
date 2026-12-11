@@ -16,6 +16,8 @@ local DATA_FILE = "/matrix_data.csv"
 local DATA_LIMIT = 196608
 local DATA_SECONDS = 10
 local UPLOAD_DATA = 160000
+local SMOOTH_READINGS = 10
+local HOLD_SECONDS = 10
 
 local DEFAULTS = {
     lowWarn = 0.1,
@@ -203,8 +205,6 @@ local function sample()
     end
     parallel.waitForAll(table.unpack(tasks))
     m.online = m.capacity ~= nil
-    m.partial = m.online and m.input == nil
-    if type(m.input) == "number" and type(m.output) == "number" then m.net = m.input - m.output end
     return { matrix = m, sampleMs = os.epoch("utc") - started }
 end
 
@@ -237,11 +237,41 @@ local function detailOf()
     return ("%s of %s FE, in %s out %s FE/t%s"):format(short(m.stored), short(m.capacity), short(m.input), short(m.output), left and (", " .. left) or "")
 end
 
+local readings = {}
+local lastGood
+
+local function smooth(m)
+    if not m.online then
+        readings, lastGood = {}, nil
+        return
+    end
+    if type(m.input) == "number" and type(m.output) == "number" then
+        lastGood = os.clock()
+        m.inputNow, m.outputNow = m.input, m.output
+        readings[#readings + 1] = { m.input, m.output }
+        while #readings > SMOOTH_READINGS do table.remove(readings, 1) end
+    end
+    if #readings > 0 and lastGood and os.clock() - lastGood <= HOLD_SECONDS then
+        local input, output = 0, 0
+        for _, reading in ipairs(readings) do
+            input, output = input + reading[1], output + reading[2]
+        end
+        m.input, m.output = input / #readings, output / #readings
+        m.net = m.input - m.output
+        m.partial = false
+    else
+        readings = {}
+        m.input, m.output, m.net = nil, nil, nil
+        m.partial = true
+    end
+end
+
 local function tick()
     if os.clock() - lastScan > RESCAN_SECONDS and not (data and data.matrix.online) then findDevices() end
     local before = data and data.matrix.online
     data = sample()
     local m = data.matrix
+    smooth(m)
     if before ~= nil and before ~= m.online then
         addEvent(m.online and "induction matrix found" or "induction matrix lost", m.online and colors.lime or colors.red)
     end
