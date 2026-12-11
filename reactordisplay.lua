@@ -533,7 +533,7 @@ local function totals()
     local m = result.matrix
     if m then
         result.usage = m.output
-        result.net = (m.input or 0) - (m.output or 0)
+        if type(m.input) == "number" and type(m.output) == "number" then result.net = m.input - m.output end
         result.source = "battery output"
     elseif not fusionSeen and turbineUsage then
         result.usage = turbineUsage
@@ -588,7 +588,7 @@ local function drawSummary(sum, y)
     if sum.usage then
         box(x, y, w, "USAGE", short(sum.usage) .. " FE/t", colors.orange, "from " .. sum.source)
     else
-        box(x, y, w, "USAGE", "?", colors.gray, "needs an induction matrix")
+        box(x, y, w, "USAGE", "?", colors.gray, sum.matrix and "battery gives no output value" or "needs an induction matrix")
     end
     x = x + w + gap
     local m = sum.matrix

@@ -120,9 +120,33 @@ end
 local devices = {}
 local lastScan = -100
 
+local partialSince
+local lastRewrap = -100
+local fieldNames = {}
+
 local function findDevices()
     lastScan = os.clock()
     devices.matrix = peripheral.find("inductionPort")
+end
+
+local function rewrap()
+    lastRewrap = os.clock()
+    local device = devices.matrix
+    if not device then return end
+    local name = peripheral.getName(device)
+    devices.matrix = peripheral.wrap(name) or device
+end
+
+local function methodList()
+    local device = devices.matrix
+    if not device then return "no induction port" end
+    local names = peripheral.getMethods(peripheral.getName(device)) or {}
+    table.sort(names)
+    local missing = {}
+    for _, field in ipairs(fieldNames) do
+        if type(device[field]) ~= "function" then missing[#missing + 1] = field end
+    end
+    return { table.concat(names, " "), "missing: " .. (#missing > 0 and table.concat(missing, " ") or "none") }
 end
 
 local function invoke(device, method, ...)
@@ -162,6 +186,8 @@ local FIELDS = {
     { "height", "getHeight" },
 }
 
+for _, field in ipairs(FIELDS) do fieldNames[#fieldNames + 1] = field[2] end
+
 local data
 
 local function sample()
@@ -177,6 +203,7 @@ local function sample()
     end
     parallel.waitForAll(table.unpack(tasks))
     m.online = m.capacity ~= nil
+    m.partial = m.online and m.input == nil
     if type(m.input) == "number" and type(m.output) == "number" then m.net = m.input - m.output end
     return { matrix = m, sampleMs = os.epoch("utc") - started }
 end
@@ -205,6 +232,7 @@ end
 local function detailOf()
     local m = data.matrix
     if not m.online then return "connect an induction port with a wired modem" end
+    if m.partial then return ("%s of %s FE, input and output not readable, place the computer or modem on the port again"):format(short(m.stored), short(m.capacity)) end
     local left = timeLeft(m)
     return ("%s of %s FE, in %s out %s FE/t%s"):format(short(m.stored), short(m.capacity), short(m.input), short(m.output), left and (", " .. left) or "")
 end
@@ -218,6 +246,16 @@ local function tick()
         addEvent(m.online and "induction matrix found" or "induction matrix lost", m.online and colors.lime or colors.red)
     end
     if not m.online then return end
+    if m.partial then
+        if not partialSince then
+            partialSince = os.clock()
+            addEvent("port answers without input and output, trying to bind it again", colors.orange)
+        end
+        if os.clock() - lastRewrap >= 30 then rewrap() end
+    elseif partialSince then
+        partialSince = nil
+        addEvent("input and output readable again", colors.lime)
+    end
     local energy = type(m.energy) == "number" and m.energy or 0
     local now = (energy <= 0.001 and "empty") or (energy < get("lowWarn") and "low") or (energy >= 0.999 and "full") or "ok"
     if level and now ~= level then
@@ -340,6 +378,7 @@ local function diagText()
             return lines
         end },
         { "current values", valueLines },
+        { "port methods", methodList },
         { LOG_FILE .. " (end)", config.fileTail(LOG_FILE, 8000) },
         { DATA_FILE .. " (end, every " .. DATA_SECONDS .. "s)", config.fileTail(DATA_FILE, 4000) },
     })
